@@ -9,6 +9,7 @@ pub mod identity;
 pub mod ipc;
 pub mod json;
 pub mod pcm_ring;
+pub mod peers;
 pub mod policy;
 pub mod recovery;
 pub mod session;

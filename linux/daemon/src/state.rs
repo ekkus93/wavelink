@@ -16,6 +16,7 @@ pub struct State {
     reconnect: bool,
     autostart: bool,
     backend: Backend,
+    peer_store: crate::peer_store::Store,
 }
 
 impl State {
@@ -37,6 +38,7 @@ impl State {
             reconnect: false,
             autostart: false,
             backend: Backend::start(),
+            peer_store: crate::peer_store::Store::load(&dir)?,
         };
         match fs::symlink_metadata(&state.path) {
             Ok(m) => {
@@ -154,7 +156,12 @@ impl State {
             Command::Pair(peer) => return self.submit(id, Action::Pair(peer)),
             Command::Connect(peer) => return self.submit(id, Action::Connect(peer, self.config)),
             Command::Authorize(peer) => return self.submit(id, Action::Authorize(peer)),
-            Command::Forget(peer) => return self.submit(id, Action::Forget(peer)),
+            Command::Forget(peer) => {
+                if self.peer_store.forget(&peer).is_err() {
+                    return (error(id, "peer_store_write_failed"), false);
+                }
+                return self.submit(id, Action::Forget(peer));
+            }
             Command::Disconnect => return self.submit(id, Action::Disconnect),
             Command::Mute(_)
             | Command::Volume(_)

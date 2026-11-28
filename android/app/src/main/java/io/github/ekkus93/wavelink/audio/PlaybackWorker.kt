@@ -48,7 +48,7 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
         if (run.epoch != epoch || run.failure != null) throw IOException("Audio epoch unavailable")
         if (run.stopping.get()) throw IOException("Audio engine stopping")
         val item = Packet(packet.copyOf(), advance, SystemClock.elapsedRealtime())
-        if (!run.queue.offer(item)) {
+        if (run.queue.size >= run.pendingLimit || !run.queue.offer(item)) {
             // Drop the entire pending compressed backlog and reset the decoder before
             // the newest packet. Reliable transport cannot remove already-written bytes.
             val removed = run.queue.size
@@ -76,6 +76,7 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
     private inner class Run(val config: ControlSchemas.Select, val epoch: Long) {
         // 150 ms maximum encoded queue, with additional platform buffer budget checked below.
         val queue = ArrayBlockingQueue<Packet>(150 / config.frameMs)
+        @Volatile var pendingLimit = 1
         val ready = CountDownLatch(1)
         val stopping = AtomicBoolean(false)
         val dropped = AtomicLong()
@@ -119,6 +120,7 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
                     AudioTrackSink(frameSamples, config.bufferMs).use { sink ->
                         val maxQueued = ((250 - sink.capacityMs) / config.frameMs).coerceAtMost(queue.remainingCapacity())
                         if (maxQueued < 1) throw IOException("Audio buffer budget unavailable")
+                        pendingLimit = maxQueued
                         val target = ((config.bufferMs + config.frameMs - 1) / config.frameMs).coerceIn(1, maxQueued)
                         prepared = true
                         ready.countDown()
@@ -199,6 +201,7 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
             } catch (_: LinkageError) {
                 failure = "Native decoder unavailable"
             } finally {
+                if (focusInvalidated && !stopping.get()) failure = "Audio focus lost"
                 level = 0f
                 queue.clear()
                 request?.let { audio?.abandonAudioFocusRequest(it) }

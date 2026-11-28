@@ -1,0 +1,199 @@
+package io.github.ekkus93.wavelink.transport
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothServerSocket
+import android.bluetooth.BluetoothSocket
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.SystemClock
+import io.github.ekkus93.wavelink.audio.PlaybackWorker
+import io.github.ekkus93.wavelink.protocol.DuplexTransport
+import io.github.ekkus93.wavelink.protocol.PhoneConnection
+import io.github.ekkus93.wavelink.protocol.PlaybackStats
+import io.github.ekkus93.wavelink.protocol.ReceiverState
+import java.io.Closeable
+import java.io.IOException
+import java.security.SecureRandom
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+
+data class HostStatus(
+    val active: Boolean,
+    val stage: String,
+    val message: String,
+    val peerName: String = "",
+    val peerSuffix: String = "",
+    val approvalId: Long? = null
+)
+
+/**
+ * Local engineering bench listener. Debug only, explicitly enabled by service.
+ * Secure socket + OS bond + local approval for EVERY session; never persist
+ * bench approval as production trust. MITM-protected first-use proof remains open.
+ */
+internal class RfcommHost(
+    context: Context,
+    private val onStatus: (HostStatus) -> Unit,
+    private val onStats: (PlaybackStats?, Float) -> Unit,
+    initialVolume: Float,
+    initialMuted: Boolean
+) : Closeable {
+    private val app = context.applicationContext
+    private val lock = Any()
+    private val stopped = AtomicBoolean(false)
+    private val nextApproval = AtomicLong(0)
+    private val pending = AtomicLong(0)
+    private val decision = AtomicReference<Boolean?>(null)
+    private val engine = PlaybackWorker(app).apply { volume = initialVolume; muted = initialMuted }
+    private var listener: BluetoothServerSocket? = null
+    private var socket: BluetoothSocket? = null
+    private var connection: PhoneConnection? = null
+    private val worker = Thread({ listen() }, "WaveLink-rfcomm")
+
+    fun start() = worker.start()
+    fun setVolume(value: Float) { engine.volume = value }
+    fun setMuted(value: Boolean) { engine.muted = value }
+    fun approve(id: Long, approved: Boolean) {
+        if (id > 0 && pending.compareAndSet(id, 0)) decision.set(approved)
+    }
+
+    private fun hasPermission() = app.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+
+    @SuppressLint("MissingPermission")
+    private fun listen() {
+        var local: BluetoothServerSocket? = null
+        var terminal = "Listener stopped"
+        try {
+            if (!hasPermission()) throw SecurityException("Nearby Devices permission missing")
+            val adapter = app.getSystemService(BluetoothManager::class.java)?.adapter
+                ?: throw IOException("No Bluetooth adapter")
+            if (!adapter.isEnabled) throw IOException("Bluetooth is off")
+            val server = adapter.listenUsingRfcommWithServiceRecord("WaveLink", SecureRfcommProbe.SERVICE_UUID)
+            local = server
+            synchronized(lock) {
+                if (stopped.get()) return
+                listener = server
+            }
+            onStatus(HostStatus(true,"listening","Waiting for a paired computer"))
+            while (!stopped.get()) {
+                val incoming = server.accept()
+                synchronized(lock) {
+                    if (stopped.get()) {
+                        closeQuietly(incoming)
+                        return
+                    }
+                    socket = incoming
+                }
+                try {
+                    if (!hasPermission() || incoming.remoteDevice.bondState != BluetoothDevice.BOND_BONDED) {
+                        onStatus(HostStatus(true,"listening","Unpaired computer rejected"))
+                        continue
+                    }
+                    runPeer(incoming)
+                } catch (_: SecurityException) {
+                    if (!stopped.get()) onStatus(HostStatus(true,"listening","Peer permission revoked"))
+                } catch (_: Exception) {
+                    if (!stopped.get()) onStatus(HostStatus(true,"listening","Connection ended; ready for another attempt"))
+                } finally {
+                    pending.set(0); decision.set(null)
+                    synchronized(lock) { connection = null; socket = null }
+                    closeQuietly(incoming)
+                    onStats(null, 0f)
+                }
+                if (!stopped.get()) onStatus(HostStatus(true,"listening","Waiting for a paired computer"))
+            }
+        } catch (_: SecurityException) {
+            terminal = "Nearby Devices permission missing or revoked"
+        } catch (e: IOException) {
+            terminal = if (stopped.get()) "Disconnected" else
+                if (e.message == "No Bluetooth adapter" || e.message == "Bluetooth is off") e.message!! else "Bluetooth listener unavailable"
+        } finally {
+            closeQuietly(local)
+            synchronized(lock) { listener = null }
+            if (!stopped.get()) onStatus(HostStatus(false,"error",terminal))
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun runPeer(peer: BluetoothSocket) {
+        val device = peer.remoteDevice
+        val name = device.name?.filter { !it.isISOControl() }?.take(64)?.ifBlank { "Paired computer" } ?: "Paired computer"
+        val suffix = device.address.takeLast(5)
+        val id = nextApproval.incrementAndGet()
+        var announced = false
+        var lastBondCheck = 0L
+        var bonded = true
+        val transport = object : DuplexTransport {
+            override val input get() = peer.inputStream
+            override val output get() = peer.outputStream
+            override fun close() = peer.close()
+        }
+        val conn = PhoneConnection(transport, engine,
+            onHost = {
+                announced = true
+                pending.set(id)
+                onStatus(HostStatus(true,"approval","Confirm this computer for this test session",name,suffix,id))
+            },
+            onState = { state ->
+                val stage = when (state) {
+                    ReceiverState.AWAIT_HELLO -> "connecting"
+                    ReceiverState.AUTHORIZING -> "approval"
+                    ReceiverState.READY, ReceiverState.SELECTED -> "connected"
+                    ReceiverState.STARTING, ReceiverState.START_ACK_PENDING -> "preparing"
+                    ReceiverState.STREAMING -> "streaming"
+                    ReceiverState.STOPPING, ReceiverState.STOP_ACK_PENDING -> "stopping"
+                    ReceiverState.CLOSED -> "listening"
+                }
+                if (state != ReceiverState.AUTHORIZING || !announced || pending.get() == 0L) {
+                    val msg = when (stage) {
+                        "connecting" -> "Negotiating WaveLink"
+                        "approval" -> "Waiting for computer approval"
+                        "connected" -> "Connected · Ready for sound"
+                        "preparing" -> "Preparing audio"
+                        "streaming" -> "Streaming audio"
+                        "stopping" -> "Flushing audio"
+                        else -> "Connection closed"
+                    }
+                    onStatus(HostStatus(true,stage,msg,name,suffix))
+                }
+            },
+            localDecision = { decision.getAndSet(null) },
+            stillAllowed = {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastBondCheck >= 1000 || lastBondCheck == 0L) {
+                    bonded = hasPermission() && device.bondState == BluetoothDevice.BOND_BONDED
+                    lastBondCheck = now
+                }
+                !stopped.get() && bonded
+            },
+            engineFailure = { engine.failure },
+            onStats = { onStats(it, engine.level) }
+        )
+        synchronized(lock) {
+            if (stopped.get()) { conn.close(); return }
+            connection = conn
+        }
+        val nonce = ByteArray(16).also { SecureRandom().nextBytes(it) }
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        conn.run("WaveLink", nonce)
+    }
+
+    override fun close() {
+        if (!stopped.compareAndSet(false,true)) return
+        pending.set(0); decision.set(false)
+        synchronized(lock) {
+            closeQuietly(connection)
+            closeQuietly(socket)
+            closeQuietly(listener)
+        }
+        // Close sockets to unblock workers. The connection owner retires the audio
+        // epoch in its finally block; do not interrupt that cleanup/join.
+    }
+    private fun closeQuietly(c: Closeable?) {
+        try { c?.close() } catch (_: IOException) { /* already closed */ }
+    }
+}

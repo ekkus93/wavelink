@@ -12,7 +12,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,16 +25,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.ekkus93.wavelink.ui.theme.WaveLinkTheme
 import io.github.ekkus93.wavelink.transport.ProbeStatus
 import io.github.ekkus93.wavelink.transport.SecureRfcommProbe
 
@@ -119,23 +116,6 @@ class MainActivity : ComponentActivity() {
         probe.close()
         super.onDestroy()
     }
-}
-
-@Composable
-private fun WaveLinkTheme(content: @Composable () -> Unit) {
-    val colors = if (isSystemInDarkTheme()) darkColorScheme(
-        primary = Color(0xFFA78BFA), onPrimary = Color(0xFF20153B),
-        secondary = Color(0xFF2DD4BF), onSecondary = Color(0xFF003731),
-        background = Color(0xFF0B0E17), surface = Color(0xFF151A28),
-        onSurface = Color(0xFFF1F3FA), onBackground = Color(0xFFF1F3FA),
-        onSurfaceVariant = Color(0xFF9CA8BF)
-    ) else lightColorScheme(
-        primary = Color(0xFF6944C1), onPrimary = Color.White,
-        secondary = Color(0xFF087F72), onSecondary = Color.White,
-        background = Color(0xFFF7F7FC), surface = Color.White,
-        onSurface = Color(0xFF151A28), onBackground = Color(0xFF151A28)
-    )
-    MaterialTheme(colorScheme = colors, content = content)
 }
 
 @Composable

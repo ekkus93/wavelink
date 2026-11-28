@@ -186,7 +186,7 @@ object ControlJson {
 /** Initial unambiguous v1.0 message schemas. Stateful validation is separate. */
 object ControlSchemas {
     data class Hello(val role: String, val versions: List<String>, val capabilities: List<String>, val nonce: String, val name: String)
-    data class Select(val bitrate: Int, val frameMs: Int, val bufferMs: Int)
+    data class Select(val bitrateBps: Int, val frameMs: Int, val bufferMs: Int)
 
     fun hello(obj: JsonValue.Obj): Hello {
         obj.requireKeys(setOf("role", "versions", "capabilities", "nonce", "name"))
@@ -210,7 +210,7 @@ object ControlSchemas {
         val bufferMs = obj.integer("buffer_ms")
         if (obj.integer("stream") != 1L || obj.string("codec") != "opus" ||
             obj.integer("rate") != 48000L || obj.integer("channels") != 2L ||
-            bitrate !in 32L..256L || frameMs !in setOf(10L, 20L) || bufferMs !in 30L..150L)
+            bitrate !in 32000L..256000L || frameMs !in setOf(10L, 20L) || bufferMs !in 30L..150L)
             throw ProtocolException("Unsupported SELECT configuration")
         return Select(bitrate.toInt(), frameMs.toInt(), bufferMs.toInt())
     }

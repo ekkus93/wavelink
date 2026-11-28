@@ -4,7 +4,7 @@ Branch: ralph/wavelink-android. Baseline: 4e5d598a7dbf233ff8776a23506822678e6e67
 
 ## A00 — Foundation (P00)
 - [ ] A00.1 Establish Kotlin/Compose Android project, module boundaries, API 31 minimum, pinned JDK/AGP/Kotlin/Gradle/SDK and reproducible build.
-- [ ] A00.2 Android-specific CI: lint, JVM tests, debug APK, coverage and artifact manifest; verify exact-head run.
+- [x] A00.2 Android-specific CI: lint, JVM tests, debug APK, coverage and artifact manifest; verified exact-head run [46196105491](https://github.com/ekkus93/wavelink/actions/runs/46196105491) at 2abf1502d691fe25260720c7305ddbba30373a9c. Foundation run [46195966717](https://github.com/ekkus93/wavelink/actions/runs/46195966717) at 477957425304de8a3df5502482b720e62c59d29c also green. Subsequent changes require their own validation.
 - [ ] A00.3 Add emulator instrumentation and deterministic UI screenshots; document CI and signing.
 - [ ] A00.4 Dependency locks, licenses, audit and no runtime network asset requests.
 

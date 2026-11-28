@@ -54,8 +54,8 @@ class ControlJsonTest {
         }
         assertEquals(0xffffffffL, ControlSchemas.pingToken(parse("""{"token":4294967295}""")))
         assertThrows(ProtocolException::class.java) { ControlSchemas.pingToken(parse("""{"token":4294967296}""")) }
-        val select = parse("""{"stream":1,"codec":"opus","rate":48000,"channels":2,"bitrate":128,"frame_ms":20,"buffer_ms":60}""")
-        assertEquals(ControlSchemas.Select(128,20,60), ControlSchemas.select(select))
+        val select = parse("""{"stream":1,"codec":"opus","rate":48000,"channels":2,"bitrate":128000,"frame_ms":20,"buffer_ms":60}""")
+        assertEquals(ControlSchemas.Select(128000,20,60), ControlSchemas.select(select))
         assertThrows(ProtocolException::class.java) {
             ControlSchemas.select(JsonValue.Obj(select.fields + ("channels" to JsonValue.Num(1))))
         }

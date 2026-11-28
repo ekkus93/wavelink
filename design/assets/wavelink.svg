@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">WaveLink waveform mark</title>
+  <defs><linearGradient id="wave" x1="16" y1="32" x2="112" y2="96" gradientUnits="userSpaceOnUse"><stop stop-color="#A78BFA"/><stop offset="1" stop-color="#2DD4BF"/></linearGradient></defs>
+  <rect width="128" height="128" rx="28" fill="#0B0E17"/>
+  <path d="M22 42 L42 86 L64 46 L86 86 L106 42" fill="none" stroke="url(#wave)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

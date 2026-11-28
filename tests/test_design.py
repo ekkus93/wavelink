@@ -32,3 +32,29 @@ class Design(unittest.TestCase):
                 self.assertIn(f"--wl-{role}: {color};",a["tokens.css"])
                 self.assertIn(f'"{role}" to 0xFF{color[1:]}L',a["WaveLinkTokens.kt"])
                 self.assertIn(f'"{role}": "{color}"',a["tokens.ts"])
+
+    def test_supplemental_color_roles(self):
+        self.assertEqual(set(TOKENS["light"]),set(TOKENS["dark"]))
+        for theme in ("light","dark"):
+            p=TOKENS[theme]
+            for semantic in ("Success","Warning","Info"):
+                base=semantic[0].lower()+semantic[1:]
+                for suffix in ("","Container"):
+                    with self.subTest(theme=theme,role=base+suffix):
+                        self.assertGreaterEqual(contrast(p[base+suffix],p["on"+semantic+suffix]),4.5)
+            for color in ("Primary","Secondary","Tertiary"):
+                base=color[0].lower()+color[1:]
+                for suffix in ("Fixed","FixedDim"):
+                    for fg in ("Fixed","FixedVariant"):
+                        self.assertGreaterEqual(contrast(p[base+suffix],p["on"+color+fg]),4.5)
+            for bg in ("surfaceDim","surfaceBright","surfaceContainerLowest","surfaceContainerLow","surfaceContainer","surfaceContainerHigh","surfaceContainerHighest"):
+                self.assertGreaterEqual(contrast(p[bg],p["onSurface"]),4.5)
+            self.assertGreaterEqual(contrast(p["outline"],p["surface"]),3)
+    def test_typography_and_motion_generation(self):
+        a=generated()
+        for role,spec in TOKENS["typography"].items():
+            self.assertIn(f'--wl-{role}-size: {spec["size"]/16:g}rem;',a["tokens.css"])
+            self.assertIn(f'"{role}" to TypographyToken',a["WaveLinkTokens.kt"])
+        self.assertIn("prefers-reduced-motion",a["tokens.css"])
+        for key in ("spacing","radii","cardRadius","motion_ms","accessibility"):
+            self.assertIn("export const "+key,a["tokens.ts"])

@@ -1,4 +1,5 @@
 //! Per-user daemon control plane. Audio/BT backends are not yet attached.
+mod autostart;
 mod backend;
 mod local;
 mod peer_store;

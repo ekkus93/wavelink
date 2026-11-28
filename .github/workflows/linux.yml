@@ -20,7 +20,7 @@ jobs:
       - name: Install provisional distro libopus
         run: sudo apt-get update && sudo apt-get install -y libopus-dev libpipewire-0.3-dev libbluetooth-dev libglib2.0-dev libpulse-dev && pkg-config --modversion opus
       - name: Install private graph runtime
-        run: sudo apt-get install -y pipewire pipewire-bin pipewire-pulse wireplumber dbus
+        run: sudo apt-get install -y pipewire pipewire-bin pipewire-pulse pulseaudio-utils wireplumber dbus
       - name: Run all Rust checks; fail if any fail
         run: |
           status=0

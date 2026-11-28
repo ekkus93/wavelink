@@ -58,6 +58,8 @@ impl State {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
         }
+        // Reconcile actual unit state; never enable automatically from a file.
+        state.autostart = crate::autostart::enabled().unwrap_or(false);
         let _ = state.backend.send(Action::Refresh);
         Ok(state)
     }
@@ -174,7 +176,12 @@ impl State {
             Command::Volume(v) => return self.submit(id, Action::Audio(AudioCommand::Volume(v))),
             Command::TestSound => return self.submit(id, Action::Audio(AudioCommand::Tone)),
             Command::Route(v) => return self.submit(id, Action::Audio(AudioCommand::Route(v))),
-            Command::SetAutostart(_) => return (error(id, "backend_unavailable"), false),
+            Command::SetAutostart(value) => {
+                if crate::autostart::set(value).is_err() {
+                    return (error(id, "autostart_unavailable"), false);
+                }
+                self.autostart = value;
+            }
             Command::SetAutoRoute(v) => self.auto_route = v,
             Command::SetReconnect(v) => self.reconnect = v,
             Command::SetCustom(c) => {
@@ -194,7 +201,10 @@ impl State {
             }
         }
         if self.save().is_err() {
+            let actual_autostart = self.autostart;
             let _ = self.restore(before.as_bytes());
+            // Systemd is authoritative even when the preference file fails.
+            self.autostart = actual_autostart;
             return (error(id, "preferences_write_failed"), false);
         }
         if prior_config != self.config || prior_automatic != (self.profile == "automatic") {

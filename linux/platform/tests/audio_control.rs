@@ -48,6 +48,32 @@ fn volume_mute_and_explicit_target() {
         signal > 1000,
         "directed test tone did not reach sink: {signal}"
     );
+    // Real default ownership and manual override in the private graph.
+    use wavelink_platform::audio_worker::Worker;
+    fn wait_default(name: &str) {
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while !api::info().is_ok_and(|v| v.current == name) {
+            assert!(Instant::now() < deadline, "default did not become {name}");
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    }
+    let initial = api::info().unwrap().current;
+    api::default_if_current(&initial, "wavelink.test.previous").unwrap();
+    wait_default("wavelink.test.previous");
+    let worker = Worker::start(true);
+    wait_default(api::SINK);
+    // Wait for worker to observe its own claim before releasing.
+    std::thread::sleep(Duration::from_millis(400));
+    drop(worker);
+    wait_default("wavelink.test.previous");
+    let worker = Worker::start(true);
+    wait_default(api::SINK);
+    std::thread::sleep(Duration::from_millis(400));
+    api::default_if_current(api::SINK, "wavelink.test.manual").unwrap();
+    wait_default("wavelink.test.manual");
+    std::thread::sleep(Duration::from_millis(400));
+    drop(worker);
+    wait_default("wavelink.test.manual");
     drop(sink);
     assert!(
         api::tone(&cancel).is_err(),

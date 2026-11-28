@@ -25,6 +25,9 @@ pipewire-pulse >"$tmp/pulse.log" 2>&1 & pids+=("$!")
 export PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native"
 for i in {1..50}; do [[ -S "$XDG_RUNTIME_DIR/pulse/native" ]] && break; sleep .1; done
 [[ -S "$XDG_RUNTIME_DIR/pulse/native" ]]
+pactl load-module module-null-sink sink_name=wavelink.test.previous >/dev/null
+pactl load-module module-null-sink sink_name=wavelink.test.manual >/dev/null
+pactl set-default-sink wavelink.test.previous
 pw-metadata -n settings 0 clock.force-rate 48000
 python3 - <<'PY'
 import os,math,struct,wave

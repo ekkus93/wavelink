@@ -12,7 +12,7 @@ class PhoneSessionTest {
         hostHello(hello)
         hostAuthorization("approved")
         verifiedLocalDecision(true)
-        select(config)
+        select(this@PhoneSessionTest.config)
     }
     private fun streaming() = authorized().apply {
         start(1, 0, 0uL); enginePrepared(true); startAckWritten()

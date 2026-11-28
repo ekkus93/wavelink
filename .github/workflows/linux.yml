@@ -30,6 +30,8 @@ jobs:
           cargo build --locked --workspace || status=1
           bash tests/daemon-smoke.sh || status=1
           dbus-run-session -- bash tests/native-graph.sh || status=1
+          bash ../packaging/debian/build.sh || status=1
+          dpkg-deb --info target/deb/wavelink-dev_0.1.0_amd64.deb || status=1
           exit "$status"
   rfcomm-spike:
     runs-on: ubuntu-24.04

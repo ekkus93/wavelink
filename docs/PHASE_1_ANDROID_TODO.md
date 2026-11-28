@@ -15,7 +15,7 @@ Branch: ralph/wavelink-android. Baseline: 4e5d598a7dbf233ff8776a23506822678e6e67
 - [ ] A01.H1 H02/H04 secure authenticated encrypted radio and throughput verification on Galaxy A54 + PC. Hardware only; no simulator substitution.
 
 ## A02 — Wire protocol (P02.1–P02.5)
-- [ ] A02.1 32-byte network-endian header, bounded frame codec, type/stream/version validation; Kotlin golden tests.
+- [x] A02.1 32-byte network-endian header, bounded frame codec, type/stream/version validation; Kotlin golden tests. Shared fixture and frame tests passed in [46198817001](https://github.com/ekkus93/wavelink/actions/runs/46198817001) at 7b4a747312938be769076101018344b08d28b92e; prior cross-language framing evidence in Agent 3 coordination notes.
 - [ ] A02.2 Strict control JSON registry: UTF-8, duplicate keys, unknown keys/types, depth and integer bounds, cross-language fixtures.
 - [ ] A02.3 Role-aware handshake, approval, negotiated config, START/STOP/ACK, epoch, sequence wrap and timestamps, stats, heartbeat, errors.
 - [ ] A02.4 Cancellable byte transport with deterministic simulated Linux peer; short reads, coalescing, stalled writes and disconnect.
@@ -28,7 +28,7 @@ Branch: ralph/wavelink-android. Baseline: 4e5d598a7dbf233ff8776a23506822678e6e67
 - [ ] A03.4 Threat model, redacted logs and diagnostic export; test malformed/unauthorized peers and race conditions.
 
 ## A05 — Audio and service (P05)
-- [ ] A05.1 Pin and build libopus JNI for arm64-v8a and x86_64, golden packets, decoder bounds and lifetime.
+- [x] A05.1 Pin and build libopus JNI for arm64-v8a and x86_64, golden packets, decoder bounds and lifetime. Native decode/reset/PLC and bounds instrumentation passed API 31 x86_64 in [46197025160](https://github.com/ekkus93/wavelink/actions/runs/46197025160) at 711b79b983f5263a11f3693facaf8c031ab46865; arm64 compiled, real phone execution still open.
 - [ ] A05.2 AudioTrack engine 48 kHz stereo, exact frame assembly, local gain/mute, focus and actual route.
 - [ ] A05.3 Adaptive jitter buffer, PLC and discontinuity handling; hard buffer bound, clock drift correction, epoch flush.
 - [ ] A05.4 Foreground service/notification, explicit start, stop/mute, visible action, screen-off lifecycle and no RECORD_AUDIO.
@@ -70,4 +70,4 @@ Branch: ralph/wavelink-android. Baseline: 4e5d598a7dbf233ff8776a23506822678e6e67
 - [ ] A12.4 H15–H17 accessibility, offline use, upgrades and reboot; owner hardware signoff.
 
 ## Evidence and dependencies
-Record exact SHA, CI run URL and artifact/test result per completed item. Hardware stays open until real evidence. Agent 3 owns canonical protocol fixtures and tokens; use local provisional fixtures until pinned canonical versions are available. Read coordination document periodically. Keep independent software work moving if hardware or other agents are blocked. The initial project and framing implementation are work in progress, not verified completions.
+Record exact SHA, CI run URL and artifact/test result per completed item. Hardware stays open until real evidence. Agent 3 owns canonical protocol fixtures and tokens; use local provisional fixtures until pinned canonical versions are available. Read coordination document periodically. Keep independent software work moving if hardware or other agents are blocked. See docs/android/CLAUDE_CODE_HANDOFF.md for the implemented receiver path, exact-head evidence, remaining risks and practical device bring-up sequence. Keep incomplete multi-part tasks unchecked even where substantial code exists.

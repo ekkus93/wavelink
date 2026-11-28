@@ -1,0 +1,74 @@
+# WaveLink — Agent 2 Linux Phase 1 backlog
+
+Branch: `ralph/wavelink-linux`. Baseline: `4e5d598a7dbf233ff8776a23506822678e6e6726` (original specification `6365cecb6ab952a3335c5fca2a29d75e8027c138`). Agent 2 owns linux/**, packaging/debian/**, .github/workflows/linux.yml, this file and docs/linux/**. Read all seven baseline specs. Do not merge or change shared contracts; Phase 2 excluded.
+
+A check requires exact-head relevant CI evidence. Shared parent IDs remain open until all agents' acceptance criteria pass.
+
+## Foundation
+- [ ] L00.1 (P00.1) Rust workspace core/daemon/cli and Tauri 2 React desktop skeleton; document module boundaries.
+- [ ] L00.2 (P00.2) Pin Rust/Node/Tauri/React/MUI/Opus dependencies, lockfiles and licenses.
+- [ ] L00.3 (P00.3) Linux branch CI, fmt/clippy/unit/integration, desktop lint/typecheck/test/build, DEB build on target environments.
+- [ ] L00.4 (P00.4) SHA-bound test reports, coverage, artifact checksums, dependency audit.
+- [ ] L00.5 (P00.5/P03.5) Threat model, licensing and build documentation.
+
+## Feasibility and protocol
+- [ ] L01.2 (P01.2) Unprivileged BlueZ adapter/device discovery, SDP and secure RFCOMM feasibility; document selected API and link/bond evidence.
+- [ ] L01.3 (P01.3) Deterministic bidirectional benchmark, fragmentation/stalls/RTT/corruption.
+- [ ] L01.4 (P01.4) Deterministic tone and Opus bench sender.
+- [ ] L02.1a (P02.1) Binary header registry and bounds; local tests.
+- [ ] L02.1b (P02.1) Strict JSON schemas and canonical cross-language fixtures, pinned from integration branch.
+- [ ] L02.2 (P02.2) Incremental parsing, bounded writer, short I/O, cancellation and adversarial input.
+- [ ] L02.3 (P02.3) Role/approval/selection/start/stop/bitrate/stats state machine; sequence and epoch invariants.
+- [ ] L02.4 (P02.4) Deterministic simulated phone, transport abstraction, fake clock, fault injection.
+- [ ] L02.5 (P02.5) Fuzz framing/schema/state, resource limits and regressions.
+- [ ] L02.6 (P02.6) Versioned owner-only Unix socket IPC, peer UID, bounded JSON, request/event/snapshot.
+
+## Connection and recovery
+- [ ] L03.1 (P03.1) BlueZ D-Bus discovery, adapter selection, OS pairing and SDP reconnect; no production shell commands.
+- [ ] L03.2 (P03.2) Bond and security verification, local approval, denial/timeout/revocation, fail closed.
+- [ ] L03.3 (P03.3) Atomic authorized peer store, migrations, rename/forget, one phone.
+- [ ] L03.4 (P03.4) Cancelable retry/backoff, generation guards, deadlines and suspend recovery.
+- [ ] L03.5 (P03.5) Threat matrix, redaction and malformed peer/IPC tests.
+
+## Audio
+- [ ] L04.1 (P04.1) Pinned libopus, actual codec tests, stereo 48 kHz 10/20 ms.
+- [ ] L04.2 (P04.2) Real PipeWire Audio/Sink WaveLink Speaker, isolated graph PCM injection, stable identity, RT-safe ring/conversion.
+- [ ] L04.3 (P04.3) Worker/frame assembly, age bounds, timestamp/sequence and stall reset.
+- [ ] L04.4 (P04.4) Explicit default route opt-in, ownership-aware restoration and manual override, graph tests.
+- [ ] L04.5 (P04.5) All profiles and validated settings, adaptive bitrate hysteresis, negotiated restart.
+- [ ] L04.6 (P04.6) Actual sink volume/mute, directed cancellable test tone.
+- [ ] L04.7 (P04.7) Counters, format renegotiation, PipeWire restart/stress cleanup.
+
+## Daemon / CLI / desktop
+- [ ] L06.1 (P06.1) Single daemon owner, workers, cancellation, instance lock and recovery.
+- [ ] L06.2 (P06.2) All CLI commands, JSON/human status, stable exits and consent.
+- [ ] L06.3 (P06.3) systemd user service, consent-based autostart and user-session testing.
+- [ ] L06.4 (P06.4) XDG config/state, migration, restrictive atomic writes and redacted logs.
+- [ ] L07.1 (P07.1–P07.3) Consume pinned shared tokens/assets; local fonts/icons/license packaging and contrast.
+- [ ] L07.4 (P07.4–P07.5) Reusable accessible M3 components and real meter; screenshots and baseline review.
+- [ ] L09.1 (P09.1) Tauri 2 / React 19 / MUI shell, IPC allowlist, offline security.
+- [ ] L09.2 (P09.2) Overview and real state, sink policy, profile, test sound, mute/volume.
+- [ ] L09.3 (P09.3) Devices and first-run consent flows, error/reconnect, adapter selection.
+- [ ] L09.4 (P09.4) Audio and settings, profile validation, theme, route/retry/tray/autostart.
+- [ ] L09.5 (P09.5) Diagnostics/export/licenses/tray; UI lifetime separate from daemon.
+- [ ] L09.6 (P09.6) Responsive 720×480/1280×800, light/dark, keyboard, long names, reduced motion, a11y screenshots.
+
+## Integration and distribution
+- [ ] L10.1 (P10.1) Actual Opus/virtual sink to simulated Android, PCM correlation, coordinate Agent 3.
+- [ ] L10.2 (P10.2) Exact PCM boundaries, counts, stop/reconnect isolation, mute/focus.
+- [ ] L10.3 (P10.3) Seeded fault matrix, bounds and recovery.
+- [ ] L10.4 (P10.4) Drift/adaptive stress, soak and CPU/RSS.
+- [ ] L10.5 (P10.5) Coverage baseline, exact-head graph/frontend/package evidence.
+- [ ] L10.6 (P10.6) Debian 13 and Ubuntu 24.04 AMD64 installation and user-session smoke.
+- [ ] L11.1 (P11.1) DEB, service, binaries, desktop/icon, upgrade/remove and no root runtime.
+- [ ] L11.3 (P11.3) Linux setup/use/CLI/troubleshooting/uninstall documentation.
+- [ ] L11.4 (P11.4) Manifest/checksums/SBOM/license and compatibility/release coordination.
+- [ ] L11.5 (P11.5) Linux requirements audit; no Phase 2.
+
+## Hardware gates (not run)
+- [ ] LH01 (P01.H1/P12.2) H02/H03 secure authenticated/encrypted link and authorization on actual devices.
+- [ ] LH02 (P01.H2/P12.3–P12.4) H04–H07 actual radio throughput, PCM playback, routing and calibrated latency.
+- [ ] LH03 (P12.1/P12.5–P12.8) H01/H08–H17 install, soak, recovery, RF, accessibility and offline.
+- [ ] LH04 (P12.9) Owner release approval, no Phase 2 without separate approval.
+
+Hardware blocked: no access to actual Linux Bluetooth adapter/Android phone. Continue independent software; simulation never qualifies as radio validation. Integration coordination branch lookup initially returned a generic error; retry when available. No shared file modifications.

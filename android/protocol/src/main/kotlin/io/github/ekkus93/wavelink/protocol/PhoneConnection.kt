@@ -37,12 +37,15 @@ class PhoneConnection(
     private data class Received(val frame: Frame, val arrived: Long)
     private val incoming = ArrayBlockingQueue<Received>(8)
     private val closed = AtomicBoolean(false)
+    private val used = AtomicBoolean(false)
     private val readFailure = AtomicReference<Exception?>()
     private val writerWatchdog = Executors.newSingleThreadScheduledExecutor { task ->
         Thread(task, "WaveLink-write-watchdog").apply { isDaemon = true }
     }
 
     fun run(name: String, nonce: String) {
+        check(used.compareAndSet(false, true)) { "Connection is single use" }
+        if (closed.get()) throw IOException("Transport closed")
         val reader = Thread({ readLoop() }, "WaveLink-wire-reader").apply { isDaemon = true }
         val session = PhoneWireSession(engine, ::write, onHost, onState, now)
         var approved = false
@@ -52,6 +55,7 @@ class PhoneConnection(
             reader.start()
             session.begin(name, nonce)
             while (!closed.get() && session.state != ReceiverState.CLOSED) {
+                session.checkDeadlines()
                 if (!stillAllowed()) throw IOException("Local connection permission revoked")
                 engineFailure()?.let { throw IOException(it) }
                 if (!approved && session.state == ReceiverState.AUTHORIZING) {
@@ -62,6 +66,9 @@ class PhoneConnection(
                 }
                 if (session.state == ReceiverState.CLOSED) break
                 val received = incoming.poll(30, TimeUnit.MILLISECONDS)
+                if (closed.get()) break
+                if (!stillAllowed()) throw IOException("Local connection permission revoked")
+                session.checkDeadlines()
                 if (received != null) {
                     if (received.frame.header.type == MessageType.AUDIO && now() - received.arrived >= 150)
                         throw ProtocolException("Receiver transport backlog")
@@ -79,14 +86,13 @@ class PhoneConnection(
                     lastReport = now()
                 }
             }
-            readFailure.get()?.let { if (!closed.get() && session.state != ReceiverState.CLOSED) throw it }
+            readFailure.get()?.let { if (session.state != ReceiverState.CLOSED) throw it }
         } finally {
             close()
             reader.interrupt()
             // Cleanup must happen even after malformed input, denied authorization, or IO failure.
             // Never acknowledge a STOP when engine.flush() itself fails.
-            session.close()
-            reader.join(300)
+            try { session.close() } finally { reader.join(300) }
         }
     }
 
@@ -106,12 +112,16 @@ class PhoneConnection(
 
     private fun write(frame: Frame) {
         if (closed.get()) throw IOException("Transport closed")
-        val timeout = writerWatchdog.schedule({ close() }, 500, TimeUnit.MILLISECONDS)
+        val activeWrite = AtomicBoolean(true)
+        val timeout = writerWatchdog.schedule({
+            if (activeWrite.compareAndSet(true, false)) close()
+        }, 500, TimeUnit.MILLISECONDS)
         try {
             FrameCodec.write(transport.output, frame)
             transport.output.flush()
-            if (closed.get()) throw IOException("Write cancelled")
+            if (!activeWrite.compareAndSet(true, false) || closed.get()) throw IOException("Write cancelled")
         } finally {
+            activeWrite.set(false)
             timeout.cancel(false)
         }
     }

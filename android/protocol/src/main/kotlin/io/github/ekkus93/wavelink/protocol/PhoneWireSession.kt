@@ -57,6 +57,7 @@ class PhoneWireSession(
     fun onFrame(frame: Frame) {
         check(launched)
         if (state == ReceiverState.CLOSED) throw ProtocolException("Session closed")
+        checkDeadlines()
         FrameCodec.validate(frame.header)
         if (frame.header.payloadLength != frame.payload.size) throw ProtocolException("Length mismatch")
         if (frame.header.type == MessageType.AUDIO) {
@@ -152,6 +153,7 @@ class PhoneWireSession(
 
     /** Local decision must come from independent verified-peer policy, never from HELLO. */
     fun localDecision(approved: Boolean, denialReason: String = "user_denied") {
+        checkDeadlines()
         require(denialReason in AUTH_REASONS)
         session.verifiedLocalDecision(approved)
         if (approved) emit(MessageType.AUTH_STATUS, """{"status":"approved"}""")
@@ -166,13 +168,19 @@ class PhoneWireSession(
         }
     }
 
-    fun tick() {
+    fun checkDeadlines() {
         if (!launched || state == ReceiverState.CLOSED) return
         val now = clockMs()
         if (state == ReceiverState.AWAIT_HELLO && now >= helloDeadline) throw ProtocolException("HELLO timeout")
         if (state == ReceiverState.AUTHORIZING && now >= approvalDeadline) throw ProtocolException("Authorization timeout")
         if (now - lastRx >= 6000 || (awaitingPong != null && now - pingSentAt >= 6000))
             throw ProtocolException("Peer heartbeat timeout")
+    }
+
+    fun tick() {
+        if (!launched || state == ReceiverState.CLOSED) return
+        checkDeadlines()
+        val now = clockMs()
         if (state != ReceiverState.AWAIT_HELLO && awaitingPong == null && now - lastPing >= 2000) {
             pingToken = (pingToken + 1) and 0xffffffffL
             awaitingPong = pingToken

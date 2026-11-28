@@ -12,9 +12,15 @@ class AndroidPeerStorage(context: Context) : PeerStorage {
     override fun read(): ByteArray? {
         return try {
             file.openRead().use { input ->
-                val bytes = input.readNBytes(TrustedPeers.MAX_BYTES + 1)
-                if (bytes.size > TrustedPeers.MAX_BYTES) throw IOException("Peer registry too large")
-                bytes
+                val buffer = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(4096)
+                while (true) {
+                    val n = input.read(chunk)
+                    if (n < 0) break
+                    if (buffer.size() + n > TrustedPeers.MAX_BYTES) throw IOException("Peer registry too large")
+                    buffer.write(chunk, 0, n)
+                }
+                buffer.toByteArray()
             }
         } catch (e: FileNotFoundException) {
             if (file.baseFile.exists() || File(file.baseFile.path + ".bak").exists()) throw e

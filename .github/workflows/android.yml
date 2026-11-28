@@ -43,7 +43,7 @@ jobs:
           set +o pipefail
           yes | "$manager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
           set -o pipefail
-          "$manager" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0"
+          "$manager" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
       - name: Install version-pinned Gradle
         shell: bash
         run: |
@@ -57,7 +57,7 @@ jobs:
           echo "$RUNNER_TEMP/gradle-$GRADLE_VERSION/bin" >> "$GITHUB_PATH"
       - name: Build, lint and test
         working-directory: android
-        run: gradle --no-daemon --stacktrace :protocol:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+        run: gradle --no-daemon --stacktrace :protocol:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Create exact SHA artifact manifest
         if: success()
         shell: bash
@@ -71,6 +71,7 @@ jobs:
           name: android-${{ github.sha }}
           path: |
             android/app/build/outputs/apk/debug/
+            android/app/build/outputs/apk/androidTest/debug/
             android/app/build/reports/
             android/app/build/test-results/
             android/protocol/build/reports/

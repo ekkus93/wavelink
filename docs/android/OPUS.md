@@ -1,0 +1,7 @@
+# Android native Opus decoder
+
+Initial decoder uses libopus 1.5.2 to match the Agent 3 fixture/toolchain. Pinned official Xiph archive SHA256: 65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1 (https://opus-codec.org/release/stable/2024/04/12/libopus-1_5_2.html). Build fetches and verifies archive with CMake; runtime needs no Internet. NDK 27.2.12479018, CMake 3.22.1, arm64-v8a and x86_64 only for first release. Flexible-page-size flag enabled. Review newer security updates and dependency/license notices before shipping; packaging the complete upstream license remains open.
+
+JNI validates packet bounds and exact negotiated 10/20 ms duration, uses bounded stack buffers, stereo 48 kHz PCM16, synchronized lifecycle, explicit reset/close and PLC. This class is not attached to radio or speaker yet.
+
+Instrumentation fixture: protocol/fixtures/audio-v1.json at 3dab5a116bb6cd8a22185ce0fd20229e5ea10ac9, blob cacaff3624127ee332503ae59209a7c1267b7e7a; actual Opus payload copied as hex. Test checks exact 960 samples/channel, nonzero PCM, reset reproducibility, PLC, duration/size and closed-handle errors. CI builds AndroidTest APK; execution on emulator/device is not yet configured and must be reported separately. The first Opus packet has codec delay, so no bit equality to original PCM or immediate correlation claim. Longer multi-frame fixture and actual playout remain open.

@@ -1,6 +1,7 @@
 //! Control plane via PipeWire's PulseAudio compatibility server.
 //! Never invoke these blocking functions on the capture/transport worker.
-use std::ffi::{c_char, c_int, CStr, CString};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
 
 pub const SINK: &str = "wavelink.speaker";
 
@@ -17,7 +18,7 @@ extern "C" {
     fn wl_audio_default(expected: *const c_char, target: *const c_char) -> c_int;
     fn wl_audio_volume(percent: u32) -> c_int;
     fn wl_audio_mute(muted: c_int) -> c_int;
-    fn wl_audio_tone() -> c_int;
+    fn wl_audio_tone(cancelled: extern "C" fn(*const c_void) -> c_int, user: *const c_void) -> c_int;
 }
 
 #[derive(Clone, Debug, Default)]
@@ -78,7 +79,12 @@ pub fn mute(muted: bool) -> Result<(), &'static str> {
     result(unsafe { wl_audio_mute(i32::from(muted)) })
 }
 
-pub fn tone() -> Result<(), &'static str> {
-    // SAFETY: no borrowed pointers.
-    result(unsafe { wl_audio_tone() })
+extern "C" fn cancelled(user: *const c_void) -> c_int {
+    // SAFETY: caller holds the AtomicBool through the synchronous call.
+    i32::from(unsafe { &*user.cast::<AtomicBool>() }.load(Ordering::Acquire))
+}
+
+pub fn tone(cancel: &AtomicBool) -> Result<(), &'static str> {
+    // SAFETY: callback context remains valid until the native call returns.
+    result(unsafe { wl_audio_tone(cancelled, (cancel as *const AtomicBool).cast()) })
 }

@@ -1,6 +1,7 @@
 //! Linux native adapters. Connection candidate is not application approval.
 #![deny(unsafe_op_in_unsafe_fn)]
 pub mod audio_control;
+pub mod audio_worker;
 pub mod live;
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};

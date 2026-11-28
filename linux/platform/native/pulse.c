@@ -169,7 +169,8 @@ int wl_audio_mute(int muted) {
 
 /* Fixed 250 ms quiet stereo test signal. Explicit sink, DONT_MOVE, verify
  * actual target before writing any PCM; never fall back to physical output. */
-int wl_audio_tone(void) {
+typedef int (*wl_cancel_cb)(const void *);
+int wl_audio_tone(wl_cancel_cb cancelled, const void *user) {
     struct control c;
     int rc = open_control(&c);
     pa_stream *stream = NULL;
@@ -185,12 +186,14 @@ int wl_audio_tone(void) {
     }
     uint64_t deadline = ms() + 1200;
     while (!rc && pa_stream_get_state(stream) != PA_STREAM_READY && ms() < deadline) {
+        if (cancelled(user)) { rc = -1; break; }
         if (!PA_STREAM_IS_GOOD(pa_stream_get_state(stream)) || iterate(&c) < 0) rc = -1;
     }
     if (!rc && (pa_stream_get_state(stream) != PA_STREAM_READY ||
         !pa_stream_get_device_name(stream) || strcmp(pa_stream_get_device_name(stream), WL_SINK))) rc = -1;
     unsigned frame = 0;
     while (!rc && frame < 12000 && ms() < deadline) {
+        if (cancelled(user)) { rc = -1; break; }
         if (pa_stream_get_state(stream) != PA_STREAM_READY ||
             !pa_stream_get_device_name(stream) || strcmp(pa_stream_get_device_name(stream), WL_SINK)) {
             rc = -1; break;
@@ -220,7 +223,7 @@ int wl_audio_tone(void) {
         if (!op) rc = -1;
         else {
             while (pa_operation_get_state(op) == PA_OPERATION_RUNNING && ms() < deadline) {
-                if (iterate(&c) < 0) { rc = -1; break; }
+                if (cancelled(user) || iterate(&c) < 0) { rc = -1; break; }
             }
             if (pa_operation_get_state(op) != PA_OPERATION_DONE) {
                 pa_operation_cancel(op); rc = -1;

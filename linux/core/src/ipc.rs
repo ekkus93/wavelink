@@ -1,0 +1,149 @@
+//! Versioned bounded newline-delimited JSON over a per-user Unix socket.
+//! Each connection serves one request; clients poll snapshots for now.
+use crate::json::{parse, quote, Invalid, Value};
+use crate::policy::{AudioConfig, Profile};
+use std::io::{self, Read, Write};
+use std::path::PathBuf;
+
+pub const MAX_REQUEST: usize = 4096;
+pub const MAX_REPLY: usize = 16384;
+
+pub fn socket_path() -> io::Result<PathBuf> {
+    let root = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "XDG_RUNTIME_DIR unavailable"))?;
+    Ok(root.join("wavelink").join("daemon.sock"))
+}
+
+pub fn read_line(io: &mut impl Read, limit: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let mut b = [0];
+    loop {
+        io.read_exact(&mut b)?;
+        if b[0] == b'\n' {
+            return Ok(bytes);
+        }
+        if bytes.len() >= limit {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        bytes.push(b[0]);
+    }
+}
+
+pub fn write_line(io: &mut impl Write, line: &str) -> io::Result<()> {
+    if line.contains('\n') || line.len() > MAX_REPLY {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    io.write_all(line.as_bytes())?;
+    io.write_all(b"\n")?;
+    io.flush()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    Status,
+    SetProfile(Profile),
+    SetCustom(AudioConfig),
+    SetAutoRoute(bool),
+    SetReconnect(bool),
+    SetAutostart(bool),
+    Disconnect,
+    Diagnostics,
+    Shutdown,
+    Unavailable(String),
+}
+
+pub struct Request {
+    pub id: u32,
+    pub command: Command,
+}
+
+fn profile(name: &str) -> Result<Profile, Invalid> {
+    match name {
+        "economy" => Ok(Profile::Economy),
+        "balanced" => Ok(Profile::Balanced),
+        "high" => Ok(Profile::High),
+        "low_latency" => Ok(Profile::LowLatency),
+        "automatic" => Ok(Profile::Automatic),
+        _ => Err(Invalid),
+    }
+}
+
+pub fn decode(bytes: &[u8]) -> Result<Request, Invalid> {
+    let value = parse(bytes, MAX_REQUEST)?;
+    let o = value.object()?;
+    if o.keys().any(|k| !["version", "id", "command", "arg"].contains(&k.as_str()))
+        || o.get("version").ok_or(Invalid)?.int()? != 1
+    {
+        return Err(Invalid);
+    }
+    let id = u32::try_from(o.get("id").ok_or(Invalid)?.int()?).map_err(|_| Invalid)?;
+    let name = o.get("command").ok_or(Invalid)?.string()?;
+    let arg = o.get("arg");
+    let command = match name {
+        "status" if arg.is_none() => Command::Status,
+        "disconnect" if arg.is_none() => Command::Disconnect,
+        "diagnostics" if arg.is_none() => Command::Diagnostics,
+        "shutdown" if arg.is_none() => Command::Shutdown,
+        "profile" => Command::SetProfile(profile(arg.ok_or(Invalid)?.string()?)?),
+        "auto_route" => Command::SetAutoRoute(arg.ok_or(Invalid)?.boolean()?),
+        "reconnect" => Command::SetReconnect(arg.ok_or(Invalid)?.boolean()?),
+        "autostart" => Command::SetAutostart(arg.ok_or(Invalid)?.boolean()?),
+        "custom" => {
+            let a = arg.ok_or(Invalid)?.object()?;
+            if a.len() != 3 {
+                return Err(Invalid);
+            }
+            let integer = |k| -> Result<u16, Invalid> {
+                u16::try_from(a.get(k).ok_or(Invalid)?.int()?).map_err(|_| Invalid)
+            };
+            let config = AudioConfig {
+                bitrate_kbps: integer("bitrate_kbps")?,
+                frame_ms: integer("frame_ms")?,
+                buffer_ms: integer("buffer_ms")?,
+            };
+            if !config.valid() {
+                return Err(Invalid);
+            }
+            Command::SetCustom(config)
+        }
+        "scan" | "list" | "pair" | "authorize" | "connect" | "forget" | "mute" | "volume"
+        | "test_sound" | "route" => Command::Unavailable(name.into()),
+        _ => return Err(Invalid),
+    };
+    Ok(Request { id, command })
+}
+
+pub fn request(id: u32, command: &str, arg: Option<&str>) -> String {
+    let arg = arg.map_or(String::new(), |v| format!(",\"arg\":{v}"));
+    format!(
+        "{{\"version\":1,\"id\":{id},\"command\":{}{arg}}}",
+        quote(command)
+    )
+}
+
+pub fn reply(id: u32, ok: bool, body: &str) -> String {
+    format!("{{\"version\":1,\"id\":{id},\"ok\":{ok},\"result\":{body}}}")
+}
+
+pub fn error(id: u32, code: &str) -> String {
+    reply(id, false, &format!("{{\"code\":{}}}", quote(code)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commands_and_bounds() {
+        let r = decode(request(7, "profile", Some("\"balanced\"")).as_bytes()).unwrap();
+        assert_eq!(r.id, 7);
+        assert_eq!(r.command, Command::SetProfile(Profile::Balanced));
+        assert!(decode(br#"{"version":2,"id":1,"command":"status"}"#).is_err());
+        assert!(decode(br#"{"version":1,"id":1,"command":"status","arg":null}"#).is_err());
+        assert!(decode(br#"{"version":1,"id":1,"command":"custom","arg":{"bitrate_kbps":32,"frame_ms":15,"buffer_ms":60}}"#).is_err());
+        assert!(read_line(&mut &b"12345\n"[..], 4).is_err());
+        assert_eq!(read_line(&mut &b"1234\n"[..], 4).unwrap(), b"1234");
+    }
+}

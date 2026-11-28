@@ -44,11 +44,12 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
         val run = current ?: throw IOException("Audio engine unavailable")
         if (run.epoch != epoch || run.failure != null) throw IOException("Audio epoch unavailable")
         if (run.stopping.get()) throw IOException("Audio engine stopping")
-        run.queue.offer(packet, advance)
+        if (run.focusGate.acceptsAudio()) run.queue.offer(packet, advance)
+        else run.queue.discardIncoming()
     }
     override fun stats(): PlaybackStats {
         val r = current ?: return PlaybackStats(muted = muted)
-        return r.snapshot.copy(muted = muted)
+        return r.snapshot.copy(muted = muted, focusState = r.focusGate.wireState())
     }
     fun cancelNow() {
         current?.let { it.stopping.set(true); it.queue.clear(); it.thread.interrupt() }
@@ -72,8 +73,7 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
         @Volatile var failure: String? = null
         @Volatile var snapshot = PlaybackStats()
         @Volatile var level = 0f
-        @Volatile private var focus = "unavailable"
-        @Volatile private var focusInvalidated = false
+        val focusGate = FocusGate()
         val thread = Thread({ run() }, "WaveLink-audio-$epoch")
         private val frameSamples = config.frameMs * 48
 
@@ -88,22 +88,16 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
                     .setWillPauseWhenDucked(true)
                     .setOnAudioFocusChangeListener({ change ->
                         when (change) {
-                            AudioManager.AUDIOFOCUS_GAIN -> focus = "focused"
-                            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                                focus = "ducked"; focusInvalidated = true
-                            }
-                            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                                focus = "lost_transient"; focusInvalidated = true
-                            }
-                            AudioManager.AUDIOFOCUS_LOSS -> {
-                                focus = "lost"; focusInvalidated = true
-                            }
+                            AudioManager.AUDIOFOCUS_GAIN -> focusGate.gain()
+                            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> focusGate.transientLoss(true)
+                            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> focusGate.transientLoss(false)
+                            AudioManager.AUDIOFOCUS_LOSS -> focusGate.permanentLoss()
                         }
                     }, Handler(Looper.getMainLooper())).build()
                 request = req
                 if (manager.requestAudioFocus(req) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
                     throw IOException("Audio focus unavailable")
-                focus = "focused"
+                focusGate.gain()
                 OpusDecoder().use { decoder ->
                     AudioTrackSink(frameSamples, config.bufferMs).use { sink ->
                         val maxQueued = ((250 - sink.capacityMs - config.frameMs) / config.frameMs).coerceAtMost(queue.capacity)
@@ -122,10 +116,26 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
                         var rateSupported = true
                         var renderedBase = 0L
                         while (!stopping.get()) {
-                            if (focusInvalidated) {
-                                // Conservative first implementation: terminate the session on any
-                                // focus loss and require fresh START/reconnect. No stale PCM resume.
-                                throw IOException("Audio focus lost")
+                            when(focusGate.state()) {
+                                FocusGate.State.LOST -> throw IOException("Audio focus lost")
+                                FocusGate.State.FRESH_START -> throw IOException("Audio focus restored; fresh START required")
+                                FocusGate.State.TRANSIENT, FocusGate.State.DUCKED -> {
+                                    queue.discardPending()
+                                    if (started) {
+                                        renderedBase += sink.renderedSamples()
+                                        sink.stopAndFlush()
+                                        decoder.reset()
+                                        drift.reset()
+                                        started=false
+                                        startWait=0L
+                                    }
+                                    level=0f
+                                    snapshot=PlaybackStats(0,sink.underruns().toLong().coerceAtLeast(0),
+                                        queue.dropped,renderedBase,muted,focusGate.wireState(),route(sink.routeType()))
+                                    Thread.sleep(10)
+                                    continue
+                                }
+                                else -> Unit
                             }
                             if (!started) {
                                 if (queue.size == 0) { startWait = 0; Thread.sleep(5); continue }
@@ -151,11 +161,11 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
                                 }
                                 repeat(item.advance.concealmentFrames) {
                                     if (!stopping.get()) sink.writeFrame(decoder.decode(null, frameSamples)) {
-                                        stopping.get() || focusInvalidated
+                                        stopping.get() || !focusGate.acceptsAudio()
                                     }
                                 }
                                 val pcm = decoder.decode(item.bytes, frameSamples)
-                                if (!sink.writeFrame(pcm) { stopping.get() || focusInvalidated }) break
+                                if (!sink.writeFrame(pcm) { stopping.get() || !focusGate.acceptsAudio() }) continue
                                 level = if (muted) 0f else (sqrt(pcm.fold(0.0) { sum, v ->
                                     val sample = v / 32768.0
                                     sum + sample * sample
@@ -181,7 +191,7 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
                                 lastRateUpdate = now
                             }
                             snapshot = PlaybackStats(buffer, sink.underruns().toLong().coerceAtLeast(0),
-                                queue.dropped, renderedBase + sink.renderedSamples(), muted, focus, route(sink.routeType()))
+                                queue.dropped, renderedBase + sink.renderedSamples(), muted, focusGate.wireState(), route(sink.routeType()))
                         }
                     }
                 }
@@ -189,11 +199,14 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
                 if (!stopping.get()) failure = "Audio worker interrupted"
                 Thread.currentThread().interrupt()
             } catch (e: Exception) {
-                if (!stopping.get()) failure = if (focusInvalidated) "Audio focus lost" else "Playback unavailable"
+                if (!stopping.get()) failure = when(focusGate.state()) {
+                    FocusGate.State.LOST -> "Audio focus lost"
+                    FocusGate.State.FRESH_START -> "Audio focus restored; fresh START required"
+                    else -> "Playback unavailable"
+                }
             } catch (_: LinkageError) {
                 failure = "Native decoder unavailable"
             } finally {
-                if (focusInvalidated && !stopping.get()) failure = "Audio focus lost"
                 level = 0f
                 queue.clear()
                 request?.let { audio?.abandonAudioFocusRequest(it) }

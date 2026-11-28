@@ -126,7 +126,7 @@ internal class RfcommHost(
                             if (!stopped.get()) onFailure("Protocol rejected: " + (e.message ?: "invalid message").take(100))
                         } catch (e: Exception) {
                             if (!stopped.get()) onFailure(when(e.message) {
-                                "Audio focus lost", "Playback unavailable", "Native decoder unavailable" -> e.message!!
+                                "Audio focus lost", "Audio focus restored; fresh START required", "Playback unavailable", "Native decoder unavailable" -> e.message!!
                                 else -> "Transport closed or playback failed"
                             })
                         } finally {

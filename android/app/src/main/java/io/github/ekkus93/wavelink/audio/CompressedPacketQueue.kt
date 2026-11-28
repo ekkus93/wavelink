@@ -53,6 +53,9 @@ internal class CompressedPacketQueue(
         } else item
     }
 
+    fun discardIncoming() = lock.withLock { lost++ }
+    fun discardPending() = lock.withLock { discardBacklog() }
+
     fun clear() = lock.withLock {
         packets.clear()
         resetNext = false

@@ -166,12 +166,12 @@ private fun HomeCard(state: BridgeState) {
         Column(Modifier.padding(22.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
             Surface(shape=MaterialTheme.shapes.extraLarge,color=colors.primaryContainer) {
                 Text(when(state.host.stage) {
-                    "streaming" -> "Streaming"; "connected" -> "Connected"; "approval" -> "Approval required"
+                    "streaming" -> if(state.stats?.focusState in setOf("ducked","lost_transient","lost")) "Suspended" else "Streaming"; "connected" -> "Connected"; "approval" -> "Approval required"
                     "listening" -> "Listening"; "waiting_radio" -> "Bluetooth off"; "reconnecting" -> "Reconnecting"; "stopping" -> "Stopping"; "error" -> "Unavailable"; else -> if(state.host.active) "Connecting" else "Disconnected"
                 },Modifier.padding(horizontal=14.dp,vertical=8.dp),color=colors.onPrimaryContainer,style=MaterialTheme.typography.labelLarge)
             }
             Text(if(state.host.peerName.isNotBlank()) state.host.peerName else "Your phone, your speaker",style=MaterialTheme.typography.headlineSmall)
-            Text(state.host.message,color=colors.onSurfaceVariant)
+            Text(if(state.stats?.focusState in setOf("ducked","lost_transient","lost")) "Playback paused by Android audio focus" else state.host.message,color=colors.onSurfaceVariant)
             Box(Modifier.fillMaxWidth().height(110.dp),contentAlignment=Alignment.Center) {
                 WaveMark(Modifier.size(98.dp))
             }

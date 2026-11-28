@@ -11,14 +11,14 @@ Branch: ralph/wavelink-android. Baseline: 4e5d598a7dbf233ff8776a23506822678e6e67
 ## A01 — Transport spike (P01.1–P01.4, P03.1)
 - [ ] A01.1 Explicit permission/discoverability flow, secure RFCOMM server, correct fixed UUID, cancellation and single active socket.
 - [ ] A01.2 Benchmark test peer and deterministic bidirectional byte echo; report RTT/throughput, corruption and stall handling. Keep bench separate from production.
-- [ ] A01.3 PCM/Opus test tone playout with AudioTrack; simulated peer and known audio fixture.
+- [x] A01.3 PCM/Opus test tone playout with AudioTrack; simulated peer and known audio fixture. API 31 emulator actual wire-to-JNI-to-AudioTrack two-epoch test passed [46200708255](https://github.com/ekkus93/wavelink/actions/runs/46200708255) at ece434663854acfe59d706b36c969e8e2f71b791. Muted digital playback; no acoustic claim.
 - [ ] A01.H1 H02/H04 secure authenticated encrypted radio and throughput verification on Galaxy A54 + PC. Hardware only; no simulator substitution.
 
 ## A02 — Wire protocol (P02.1–P02.5)
 - [x] A02.1 32-byte network-endian header, bounded frame codec, type/stream/version validation; Kotlin golden tests. Shared fixture and frame tests passed in [46198817001](https://github.com/ekkus93/wavelink/actions/runs/46198817001) at 7b4a747312938be769076101018344b08d28b92e; prior cross-language framing evidence in Agent 3 coordination notes.
 - [ ] A02.2 Strict control JSON registry: UTF-8, duplicate keys, unknown keys/types, depth and integer bounds, cross-language fixtures.
 - [ ] A02.3 Role-aware handshake, approval, negotiated config, START/STOP/ACK, epoch, sequence wrap and timestamps, stats, heartbeat, errors.
-- [ ] A02.4 Cancellable byte transport with deterministic simulated Linux peer; short reads, coalescing, stalled writes and disconnect.
+- [x] A02.4 Cancellable byte transport with deterministic simulated Linux peer; short reads, coalescing, stalled writes and disconnect. Framing/duplex/fault regressions passed [46200423723](https://github.com/ekkus93/wavelink/actions/runs/46200423723) at c317da2fd9431c30fb53e488a6ae09201b626b8d, revalidated on ece4346.
 - [ ] A02.5 Malformed corpus/property tests and fuzz smoke; enforce bounded memory, deadlines and no stale epoch.
 
 ## A03 — Security and connection (P03.2–P03.5)

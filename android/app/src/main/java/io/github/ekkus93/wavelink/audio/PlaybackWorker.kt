@@ -16,7 +16,6 @@ import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
@@ -118,6 +117,8 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
                         var gain = -1f
                         var lastMute = false
                         var lastRateUpdate = 0L
+                        val drift = AdaptiveDriftController()
+                        var lastPacketAt = SystemClock.elapsedRealtime()
                         var rateSupported = true
                         var renderedBase = 0L
                         while (!stopping.get()) {
@@ -141,9 +142,12 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
                             }
                             val item = queue.poll(20)
                             if (item != null) {
+                                lastPacketAt = SystemClock.elapsedRealtime()
                                 if (item.advance.requiresReset) {
                                     renderedBase += sink.renderedSamples()
                                     sink.stopAndFlush(); decoder.reset(); sink.start()
+                                    drift.reset()
+                                    if (rateSupported) rateSupported = sink.setRatePpm(0)
                                 }
                                 repeat(item.advance.concealmentFrames) {
                                     if (!stopping.get()) sink.writeFrame(decoder.decode(null, frameSamples)) {
@@ -156,12 +160,23 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
                                     val sample = v / 32768.0
                                     sum + sample * sample
                                 } / pcm.size).toFloat() * volume).coerceIn(0f, 1f)
-                            } else level = 0f
+                            } else {
+                                level = 0f
+                                if (SystemClock.elapsedRealtime() - lastPacketAt >= 250L && sink.queuedMs() == 0) {
+                                    renderedBase += sink.renderedSamples()
+                                    sink.stopAndFlush()
+                                    decoder.reset()
+                                    drift.reset()
+                                    if (rateSupported) rateSupported = sink.setRatePpm(0)
+                                    started = false
+                                    startWait = 0L
+                                }
+                            }
                             val now = SystemClock.elapsedRealtime()
                             val buffer = queue.size * config.frameMs + sink.queuedMs()
                             if (buffer > 250) throw IOException("Audio buffer budget exceeded")
-                            if (rateSupported && now - lastRateUpdate >= 1000) {
-                                val ppm = DriftController.ppm(buffer, config.bufferMs)
+                            if (started && rateSupported && now - lastRateUpdate >= 1000) {
+                                val ppm = drift.update(buffer.toDouble(), config.bufferMs)
                                 rateSupported = try { sink.setRatePpm(ppm) } catch (_: Exception) { false }
                                 lastRateUpdate = now
                             }
@@ -196,13 +211,5 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
         AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_ACCESSORY -> "usb"
         null -> "unknown"
         else -> "other"
-    }
-}
-
-/** Initial proportional drift correction, bounded to +/-500 ppm. Tune on hardware. */
-object DriftController {
-    fun ppm(bufferedMs: Int, targetMs: Int): Int {
-        val error = bufferedMs - targetMs
-        return if (abs(error) <= 5) 0 else (error * 10).coerceIn(-500, 500)
     }
 }

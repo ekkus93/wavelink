@@ -268,7 +268,9 @@ fn worker<T: Read + Write>(
                     continue;
                 }
                 publish(&tx, ResultUpdate::phase("connecting", None));
-                match connector(&peer).and_then(|v| Session::new(peer, v, config, clock.elapsed().as_millis() as u64)) {
+                match connector(&peer)
+                    .and_then(|v| Session::new(peer, v, config, clock.elapsed().as_millis() as u64))
+                {
                     Ok(s) => session = Some(s),
                     Err(e) => publish(&tx, ResultUpdate::phase("disconnected", Some(e))),
                 }
@@ -350,14 +352,19 @@ mod tests {
         let p = Peer::parse("11:22:33:44:55:66/AA:BB:CC:DD:EE:FF").unwrap();
         let (host, mut phone) = UnixStream::pair().unwrap();
         host.set_nonblocking(true).unwrap();
-        phone.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        phone
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
         let slot = std::cell::RefCell::new(Some(host));
         let (tx, rx) = mpsc::sync_channel(8);
         let (updates, results) = mpsc::sync_channel(8);
         let join = std::thread::spawn(move || {
-            worker(rx, updates, |_| slot.borrow_mut().take().map(Verified).ok_or("test_closed"));
+            worker(rx, updates, |_| {
+                slot.borrow_mut().take().map(Verified).ok_or("test_closed")
+            });
         });
-        tx.send(Action::Connect(p.clone(), Profile::Balanced.config())).unwrap();
+        tx.send(Action::Connect(p.clone(), Profile::Balanced.config()))
+            .unwrap();
 
         fn receive(phone: &mut UnixStream) -> (Header, String) {
             let mut raw = [0u8; HEADER_LEN];
@@ -369,13 +376,24 @@ mod tests {
         }
 
         fn send(phone: &mut UnixStream, kind: u8, seq: u32, text: &str) {
-            let h = Header { kind, seq, stream: 0, timestamp: 0, payload_len: text.len() as u32 };
+            let h = Header {
+                kind,
+                seq,
+                stream: 0,
+                timestamp: 0,
+                payload_len: text.len() as u32,
+            };
             phone.write_all(&h.encode().unwrap()).unwrap();
             phone.write_all(text.as_bytes()).unwrap();
         }
 
         assert_eq!(receive(&mut phone).0.kind, 1);
-        send(&mut phone, 1, 0, r#"{"role":"phone","versions":["1.0"],"capabilities":["speaker.opus"],"nonce":"0123456789abcdef0123456789abcdef","name":"test"}"#);
+        send(
+            &mut phone,
+            1,
+            0,
+            r#"{"role":"phone","versions":["1.0"],"capabilities":["speaker.opus"],"nonce":"0123456789abcdef0123456789abcdef","name":"test"}"#,
+        );
         send(&mut phone, 2, 1, r#"{"status":"approved"}"#);
         loop {
             let update = results.recv_timeout(Duration::from_secs(2)).unwrap();

@@ -4,8 +4,8 @@ use crate::identity::{Address, Peer};
 use crate::json::{parse, quote, Invalid};
 use crate::policy::{AudioConfig, Profile};
 use std::io::{self, Read, Write};
-use std::path::PathBuf;
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 pub const MAX_REQUEST: usize = 4096;
@@ -217,7 +217,10 @@ mod tests {
         });
         let start = Instant::now();
         let err = read_socket_line(&mut server, 4096, Duration::from_millis(100)).unwrap_err();
-        assert!(matches!(err.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock));
+        assert!(matches!(
+            err.kind(),
+            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+        ));
         assert!(start.elapsed() < Duration::from_millis(350));
         drop(server);
         sender.join().unwrap();

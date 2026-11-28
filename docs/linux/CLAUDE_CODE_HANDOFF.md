@@ -51,3 +51,16 @@ Desktop web: cd linux/desktop; npm install; npm run build. Generate and commit p
 - Tauri native build, actual rendered UI/accessibility/tray, local Material Symbols icons, font notices and lockfiles not verified. UI is currently status/settings capable with hardware controls disabled because daemon has no backend. Do not describe it as fully functional.
 
 Use docs/PHASE_1_LINUX_TODO.md as task tracker; preserve unchecked gates until verified. H01–H17 physical results remain NOT RUN.
+
+## Follow-up: daemon connection ownership and discovery
+
+Agent 2 implemented additional hardware-independent code on 2026-11-28 after the initial handoff:
+
+- Native BlueZ adapter enumeration, bounded BR/EDR discovery lease, explicit OS-agent pairing, and matching adapter + peer address identity. The daemon owns these operations on a bounded worker queue; desktop discovery/selection and CLI invoke the same IPC.
+- Daemon worker now owns the actual LiveSession/Engine lifecycle (HELLO, explicit matching local approval, remote approval, SELECT, START, focus-loss STOP, disconnect); the injected private-socket worker test proves HELLO and SELECT gating. The production connector open_verified intentionally returns security_validation_required until the physical authenticated link and bond evidence and shared contract are confirmed. No physical connection or stored authorization is simulated as successful.
+- Generation-aware retry policy with deterministic fake-clock tests, exponential backoff/jitter, cancellation, fallback deadline and stale generation rejection. Not yet connected to the physical reconnect worker.
+- Versioned authorized-peer store with strict limits, normalized adapter/phone identity, opaque bond-incarnation identifier, revocation and atomic 0600 storage; forget wired. Creation and automatic approval remain unavailable until a platform verifier can provide an actual stable bond-incarnation proof. Do not substitute a MAC or display name for proof.
+- Diagnostics excludes device identities. IPC uses total per-request deadlines, not a per-byte timeout. The new daemon worker test exercises explicit matching peer approval before SELECT.
+- Exact checkpoint dd54147c1aeec606fc4aa9474ab97d29412a6313 passed all four Linux jobs: https://github.com/ekkus93/wavelink/actions/runs/46201042704. At 17b17e6f843b6376ad6a51a2ad5e5c7e8091f332 the Rust job reported 40 ordinary tests passed, native graph, daemon smoke and package build; formatting was the remaining Rust check failure, corrected subsequently. Check exact current head for final status.
+
+Still open: native connector security/bond proof, real radio, verified persistent approval creation/reconciliation, retry worker integration, PipeWire default routing/volume/mute/test tone, adaptive profile changes, robust event delivery, systemd autostart consent, native Tauri build and packaging/target OS validation. No task is marked complete merely because some implementation exists. Preserve release gates and finish those with real evidence; no Phase 2 or merge without owner approval.

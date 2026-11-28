@@ -17,6 +17,11 @@ class AudioTrackSink(private val frameSamples: Int, targetBufferMs: Int) : AutoC
     private var started = false
     private var gain = 1f
     private var muted = false
+    private var submitted = 0L
+    private var headBase = 0L
+    private var lastHead = 0L
+    private var headWrap = 0L
+    val capacityMs: Int get() = (track.bufferSizeInFrames + 47) / 48
 
     init {
         require(frameSamples == 480 || frameSamples == 960)
@@ -62,6 +67,7 @@ class AudioTrackSink(private val frameSamples: Int, targetBufferMs: Int) : AutoC
             if (count < 0) throw IOException("AudioTrack write failed: " + count)
             if (count > 0) {
                 offset += count
+                submitted += count / 2
                 lastProgress = SystemClock.elapsedRealtime()
             } else {
                 if (SystemClock.elapsedRealtime() - lastProgress >= 500)
@@ -94,6 +100,20 @@ class AudioTrackSink(private val frameSamples: Int, targetBufferMs: Int) : AutoC
         return track.routedDevice?.type
     }
 
+    fun renderedSamples(): Long {
+        val head = track.playbackHeadPosition.toLong() and 0xffffffffL
+        if (head < lastHead && lastHead - head > 0x80000000L) headWrap += 0x100000000L
+        lastHead = head
+        return (headWrap + head - headBase).coerceIn(0L, submitted)
+    }
+
+    fun queuedMs(): Int = ((submitted - renderedSamples()).coerceAtLeast(0L) / 48).toInt()
+
+    fun setRatePpm(ppm: Int): Boolean {
+        require(ppm in -500..500)
+        return track.setPlaybackRate(48000 + (48000L * ppm / 1000000).toInt()) == AudioTrack.SUCCESS
+    }
+
     fun stopAndFlush() {
         check(!closed)
         if (started) {
@@ -101,6 +121,10 @@ class AudioTrackSink(private val frameSamples: Int, targetBufferMs: Int) : AutoC
             started = false
         }
         track.flush()
+        submitted = 0
+        lastHead = track.playbackHeadPosition.toLong() and 0xffffffffL
+        headBase = lastHead
+        headWrap = 0
     }
 
     override fun close() {

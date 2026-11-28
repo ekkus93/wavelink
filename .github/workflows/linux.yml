@@ -18,7 +18,7 @@ jobs:
       - name: Install pinned toolchain
         run: rustup toolchain install 1.88.0 --profile minimal --component rustfmt --component clippy
       - name: Install provisional distro libopus
-        run: sudo apt-get update && sudo apt-get install -y libopus-dev && pkg-config --modversion opus
+        run: sudo apt-get update && sudo apt-get install -y libopus-dev libpipewire-0.3-dev libbluetooth-dev libglib2.0-dev && pkg-config --modversion opus
       - name: Run all Rust checks; fail if any fail
         run: |
           status=0

@@ -23,6 +23,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.ekkus93.wavelink.service.BridgeState
+import io.github.ekkus93.wavelink.security.RegistryView
+import io.github.ekkus93.wavelink.security.VerifiedPeerIdentity
 import kotlin.math.roundToInt
 
 data class BondedComputer(val name: String, val suffix: String)
@@ -35,7 +37,10 @@ fun WaveLinkScreen(
     onBluetoothSettings: () -> Unit, onAppSettings: () -> Unit,
     onApprove: (Long, Boolean) -> Unit, onVolume: (Float) -> Unit, onMute: () -> Unit,
     onTheme: (String) -> Unit, onNotifications: () -> Unit, onRefreshDevices: () -> Unit,
-    onCopyDiagnostics: () -> Unit
+    onCopyDiagnostics: () -> Unit,
+    trusted: RegistryView = RegistryView(),
+    onRenameTrusted: (VerifiedPeerIdentity,String) -> Unit = { _,_ -> },
+    onForgetTrusted: (VerifiedPeerIdentity) -> Unit = {}
 ) {
     var tab by rememberSaveable { mutableStateOf("Home") }
     var showBench by rememberSaveable { mutableStateOf(false) }
@@ -94,6 +99,8 @@ fun WaveLinkScreen(
                     TextButton(onClick=onBluetoothSettings,modifier=Modifier.fillMaxWidth()) { Text("Bluetooth settings") }
                 }
                 "Devices" -> {
+                    TrustedDevices(trusted,onRenameTrusted,onForgetTrusted)
+                    HorizontalDivider()
                     Text("Paired devices",style=MaterialTheme.typography.headlineSmall)
                     Text("These are Android Bluetooth bonds, not WaveLink authorization. Every local test session requires separate approval.")
                     if (!nearbyGranted) Button(onClick=onRefreshDevices,modifier=Modifier.fillMaxWidth()) { Text("Grant Nearby Devices") }

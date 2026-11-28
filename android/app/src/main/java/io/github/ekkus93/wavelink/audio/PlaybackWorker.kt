@@ -104,6 +104,7 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
                         if (maxQueued < 1) throw IOException("Audio buffer budget unavailable")
                         queue.setLimit(maxQueued)
                         val target = ((config.bufferMs + config.frameMs - 1) / config.frameMs).coerceIn(1, maxQueued)
+                        if (!focusGate.acceptsAudio()) throw IOException("Audio focus unavailable")
                         prepared = true
                         ready.countDown()
                         var started = false

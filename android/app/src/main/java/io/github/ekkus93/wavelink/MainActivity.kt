@@ -19,6 +19,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.ekkus93.wavelink.security.PeerRegistryRuntime
 import io.github.ekkus93.wavelink.service.BridgeRuntime
 import io.github.ekkus93.wavelink.service.WaveLinkService
 import io.github.ekkus93.wavelink.ui.BondedComputer
@@ -89,7 +90,10 @@ class MainActivity : ComponentActivity() {
                         else notice = "Notifications are controlled in Android settings."
                     },
                     onRefreshDevices={ withPermissions(PermissionAction.REFRESH) },
-                    onCopyDiagnostics={ copyDiagnostics() }
+                    onCopyDiagnostics={ copyDiagnostics() },
+                    trusted=PeerRegistryRuntime.state,
+                    onRenameTrusted={ id,label -> PeerRegistryRuntime.rename(this,id,label) },
+                    onForgetTrusted={ id -> PeerRegistryRuntime.forget(this,id) }
                 )
             }
         }
@@ -98,6 +102,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshDevices()
+        PeerRegistryRuntime.refresh(this)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

@@ -1,0 +1,21 @@
+# WaveLink Agent 3 — Phase 1 integration TODO
+
+Use Ralph Bridge exclusively, exact-head CAS on ralph/wavelink-integration only. Original IDs map to integration deliverables below; platform owners retain their tasks. All checkboxes require evidence, no physical claims.
+
+- [x] I00.1 Verify repository/branches and create assigned branch at 4e5d598a7dbf233ff8776a23506822678e6e6726 (P00.1); Ralph Bridge creation receipt 07a14dc450854ccd890ccc0889ff607c.
+- [ ] I00.2 Establish owned infrastructure, coordination and hardware TODO; verify committed paths (P00.1/P00.5).
+- [ ] I01.1 Freeze protocol schema, enum values and all-message golden frames with agents (P02.1).
+- [ ] I01.2 Negative corpus, incremental bounded parser, malformed UTF-8/JSON, modular sequence, resource and fuzz checks (P02.2/P02.5).
+- [ ] I01.3 Reference session/authorization, epoch, control deadlines, keepalive, retry/cancel tests (P02.3/P03.4/P03.5).
+- [ ] I02.1 Deterministic duplex simulator: short reads/writes, fragmentation, coalescing, throttling, stalls/disconnect, fake clock, benchmark (P01.3/P02.4).
+- [ ] I02.2 Real Opus corpus, stereo PCM boundaries, correlation/duration/RMS, jitter/PLC/drift/queue limits, epoch isolation (P01.4/P04.1/P04.3/P05.1/P05.3/P10.1–4).
+- [ ] I03.1 Canonical tokens, complete M3 roles and generators, contrast audit (P07.1).
+- [ ] I03.2 Original logo and font/icon license/asset integration (P07.2/P07.3).
+- [ ] I03.3 Screenshot regression and accessibility harness, reviewed baselines (P07.4/P07.5/P08.6/P09.6).
+- [ ] I04.1 Pinned least-privilege CI, exact-head tests and artifact manifests (P00.2–4/P10.5).
+- [ ] I04.2 Multi-revision candidate CI, platform adapters, isolated PipeWire and emulator actual implementations (P04.2/P10.1–5).
+- [ ] I04.3 Package smoke, dependency/license auditing, SBOM, signing/permission/naming gates (P10.6/P11.1–5).
+- [ ] I05.1 R01–R12 software acceptance and readiness report; owner-approved merge plan (P11.5).
+- [ ] I05.2 Track physical validation separately (P01.H1/H2/P12.1–9); see PHASE_1_HARDWARE_TODO.md.
+
+Initial assets: positive framing corpus (partial registry; unresolved enums and SELECT_ACK), one real Opus packet, design token baseline. No CI evidence yet; partial tasks remain open. See PHASE_1_COORDINATION.md for contract questions.

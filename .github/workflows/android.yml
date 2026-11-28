@@ -111,6 +111,11 @@ jobs:
           done
           adb shell input keyevent 82
           gradle --no-daemon --stacktrace :app:connectedDebugAndroidTest
+          mkdir -p ci-reports/screenshots
+          for screenshot in disconnected-dark connected-dark connected-light diagnostics-light; do
+            adb exec-out run-as io.github.ekkus93.wavelink cat "files/wavelink-screenshots/$screenshot.png" > "ci-reports/screenshots/$screenshot.png"
+            test -s "ci-reports/screenshots/$screenshot.png"
+          done
           echo "Instrumentation passed on API 31 x86_64 emulator; no physical Bluetooth or acoustic validation." > ci-reports/emulator-status.txt
       - name: Upload reports and debug APK
         if: always()

@@ -4,7 +4,7 @@ use std::process::Command;
 fn pkg(args: &[&str]) -> Vec<String> {
     let output = Command::new("pkg-config")
         .args(args)
-        .args(["libpipewire-0.3", "gio-2.0", "bluez"])
+        .args(["libpipewire-0.3", "gio-2.0", "bluez", "libpulse"])
         .output()
         .expect("pkg-config");
     assert!(
@@ -22,7 +22,7 @@ fn main() {
     let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     let mut objects = Vec::new();
     let cflags = pkg(&["--cflags"]);
-    for source in ["native/sink.c", "native/bluetooth.c"] {
+    for source in ["native/sink.c", "native/bluetooth.c", "native/pulse.c"] {
         println!("cargo:rerun-if-changed={source}");
         let object = out
             .join(PathBuf::from(source).file_name().unwrap())

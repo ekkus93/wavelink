@@ -121,7 +121,7 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
                 focus = "focused"
                 OpusDecoder().use { decoder ->
                     AudioTrackSink(frameSamples, config.bufferMs).use { sink ->
-                        val maxQueued = ((250 - sink.capacityMs) / config.frameMs).coerceAtMost(queue.remainingCapacity())
+                        val maxQueued = ((250 - sink.capacityMs - config.frameMs) / config.frameMs).coerceAtMost(queue.remainingCapacity())
                         if (maxQueued < 1) throw IOException("Audio buffer budget unavailable")
                         pendingLimit = maxQueued
                         val target = ((config.bufferMs + config.frameMs - 1) / config.frameMs).coerceIn(1, maxQueued)
@@ -185,7 +185,8 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
                                 } / pcm.size).toFloat() * volume).coerceIn(0f, 1f)
                             } else level = 0f
                             val now = SystemClock.elapsedRealtime()
-                            val buffer = (queue.size * config.frameMs + sink.queuedMs()).coerceAtMost(250)
+                            val buffer = queue.size * config.frameMs + sink.queuedMs()
+                            if (buffer > 250) throw IOException("Audio buffer budget exceeded")
                             if (rateSupported && now - lastRateUpdate >= 1000) {
                                 val ppm = DriftController.ppm(buffer, config.bufferMs)
                                 rateSupported = try { sink.setRatePpm(ppm) } catch (_: Exception) { false }

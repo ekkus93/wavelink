@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import io.github.ekkus93.wavelink.audio.PlaybackWorker
+import io.github.ekkus93.wavelink.protocol.ControlSchemas
 import io.github.ekkus93.wavelink.protocol.DuplexTransport
 import io.github.ekkus93.wavelink.protocol.PhoneConnection
 import io.github.ekkus93.wavelink.protocol.PlaybackStats
@@ -17,6 +18,7 @@ import io.github.ekkus93.wavelink.protocol.ReceiverState
 import java.io.Closeable
 import java.io.IOException
 import java.security.SecureRandom
+import java.net.ProtocolException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -39,13 +41,15 @@ internal class RfcommHost(
     context: Context,
     private val onStatus: (HostStatus) -> Unit,
     private val onStats: (PlaybackStats?, Float) -> Unit,
+    private val onConfig: (ControlSchemas.Select?) -> Unit,
+    private val onFailure: (String) -> Unit,
     initialVolume: Float,
     initialMuted: Boolean
 ) : Closeable {
     private val app = context.applicationContext
     private val lock = Any()
     private val stopped = AtomicBoolean(false)
-    private val nextApproval = AtomicLong(0)
+    private val random = SecureRandom()
     private val pending = AtomicLong(0)
     private val decision = AtomicReference<Boolean?>(null)
     private val engine = PlaybackWorker(app).apply { volume = initialVolume; muted = initialMuted }
@@ -90,19 +94,26 @@ internal class RfcommHost(
                 }
                 try {
                     if (!hasPermission() || incoming.remoteDevice.bondState != BluetoothDevice.BOND_BONDED) {
+                        onFailure("Unpaired computer rejected")
                         onStatus(HostStatus(true,"listening","Unpaired computer rejected"))
                         continue
                     }
                     runPeer(incoming)
                 } catch (_: SecurityException) {
-                    if (!stopped.get()) onStatus(HostStatus(true,"listening","Peer permission revoked"))
-                } catch (_: Exception) {
-                    if (!stopped.get()) onStatus(HostStatus(true,"listening","Connection ended; ready for another attempt"))
+                    if (!stopped.get()) onFailure("Peer permission revoked")
+                } catch (e: ProtocolException) {
+                    if (!stopped.get()) onFailure("Protocol rejected: " + (e.message ?: "invalid message").take(100))
+                } catch (e: Exception) {
+                    if (!stopped.get()) onFailure(when(e.message) {
+                        "Audio focus lost", "Playback unavailable", "Native decoder unavailable" -> e.message!!
+                        else -> "Transport closed or playback failed"
+                    })
                 } finally {
                     pending.set(0); decision.set(null)
                     synchronized(lock) { connection = null; socket = null }
                     closeQuietly(incoming)
                     onStats(null, 0f)
+                    onConfig(null)
                 }
                 if (!stopped.get()) onStatus(HostStatus(true,"listening","Waiting for a paired computer"))
             }
@@ -123,7 +134,7 @@ internal class RfcommHost(
         val device = peer.remoteDevice
         val name = device.name?.filter { !it.isISOControl() }?.take(64)?.ifBlank { "Paired computer" } ?: "Paired computer"
         val suffix = device.address.takeLast(5)
-        val id = nextApproval.incrementAndGet()
+        val id = (random.nextLong() and Long.MAX_VALUE).coerceAtLeast(1L)
         var announced = false
         var lastBondCheck = 0L
         var bonded = true
@@ -171,7 +182,8 @@ internal class RfcommHost(
                 !stopped.get() && bonded
             },
             engineFailure = { engine.failure },
-            onStats = { onStats(it, engine.level) }
+            onStats = { onStats(it, engine.level) },
+            onConfig = onConfig
         )
         synchronized(lock) {
             if (stopped.get()) { conn.close(); return }

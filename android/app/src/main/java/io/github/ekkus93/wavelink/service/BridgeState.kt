@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.ekkus93.wavelink.protocol.PlaybackStats
+import io.github.ekkus93.wavelink.protocol.ControlSchemas
 import io.github.ekkus93.wavelink.transport.HostStatus
 
 data class BridgeState(
@@ -11,7 +12,9 @@ data class BridgeState(
     val stats: PlaybackStats? = null,
     val level: Float = 0f,
     val volume: Float = 1f,
-    val muted: Boolean = false
+    val muted: Boolean = false,
+    val config: ControlSchemas.Select? = null,
+    val lastError: String? = null
 )
 
 /** UI observes immutable state; only service/main thread writes it. No audio/socket ownership. */

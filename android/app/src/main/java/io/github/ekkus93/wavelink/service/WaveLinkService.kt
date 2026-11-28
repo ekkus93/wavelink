@@ -62,6 +62,12 @@ class WaveLinkService : Service() {
                             if (generation == token && host != null && BridgeRuntime.state.host.stage == "streaming") {
                                 BridgeRuntime.update(BridgeRuntime.state.copy(stats=stats,level=level))
                             }
+                        } },
+                        onConfig = { config -> main.post {
+                            if (generation == token && host != null) BridgeRuntime.update(BridgeRuntime.state.copy(config=config))
+                        } },
+                        onFailure = { error -> main.post {
+                            if (generation == token && host != null) BridgeRuntime.update(BridgeRuntime.state.copy(lastError=error))
                         } }, initialVolume=volume, initialMuted=muted).also { it.start() }
                 } catch (_: Exception) {
                     stopBridge("Unable to start Bluetooth foreground service",true)
@@ -117,7 +123,7 @@ class WaveLinkService : Service() {
                 PendingIntent.getService(this,id,Intent(this,WaveLinkService::class.java).setAction(command),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
         return Notification.Builder(this,CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setSmallIcon(io.github.ekkus93.wavelink.R.drawable.ic_wavelink_notification)
             .setContentTitle("WaveLink · local test")
             .setContentText(s.host.message)
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)

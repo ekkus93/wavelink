@@ -4,7 +4,8 @@ import java.net.ProtocolException
 
 data class PlaybackStats(val bufferedMs: Int = 0, val underruns: Long = 0,
     val droppedFrames: Long = 0, val renderedSamples: Long = 0, val muted: Boolean = false,
-    val focusState: String = "unavailable", val route: String = "unknown")
+    val focusState: String = "unavailable", val route: String = "unknown",
+    val roundTripMs: Long? = null)
 
 interface SpeakerEngine {
     fun prepare(config: ControlSchemas.Select, epoch: Long): Boolean
@@ -36,6 +37,9 @@ class PhoneWireSession(
     private var lastSequence: Long? = null
     private var reportedState: ReceiverState? = null
     val state: ReceiverState get() = session.state
+    val config: ControlSchemas.Select? get() = session.config
+    var roundTripMs: Long? = null
+        private set
 
     fun begin(name: String, nonce: String) {
         check(!launched)
@@ -123,6 +127,7 @@ class PhoneWireSession(
                 MessageType.PING -> emit(MessageType.PONG, """{"token":${ControlSchemas.pingToken(o)}}""")
                 MessageType.PONG -> {
                     if (awaitingPong != ControlSchemas.pingToken(o)) throw ProtocolException("Unexpected PONG")
+                    roundTripMs = (clockMs() - pingSentAt).coerceAtLeast(0L)
                     awaitingPong = null
                 }
                 MessageType.ERROR -> {

@@ -31,6 +31,7 @@ class PhoneConnection(
     private val stillAllowed: () -> Boolean = { true },
     private val engineFailure: () -> String? = { null },
     private val onStats: (PlaybackStats) -> Unit = {},
+    private val onConfig: (ControlSchemas.Select?) -> Unit = {},
     private val now: () -> Long = { System.nanoTime() / 1000000L }
 ) : Closeable {
     private data class Received(val frame: Frame, val arrived: Long)
@@ -46,6 +47,7 @@ class PhoneConnection(
         val session = PhoneWireSession(engine, ::write, onHost, onState, now)
         var approved = false
         var lastReport = now()
+        var lastConfig: ControlSchemas.Select? = null
         try {
             reader.start()
             session.begin(name, nonce)
@@ -68,8 +70,12 @@ class PhoneConnection(
                     readFailure.get()?.let { throw it }
                 }
                 session.tick()
+                if (session.config != lastConfig) {
+                    lastConfig = session.config
+                    onConfig(lastConfig)
+                }
                 if (now() - lastReport >= 200) {
-                    onStats(engine.stats())
+                    onStats(engine.stats().copy(roundTripMs = session.roundTripMs))
                     lastReport = now()
                 }
             }

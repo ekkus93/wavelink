@@ -140,6 +140,8 @@ fun WaveLinkScreen(
                             Metric("Rendered samples / channel",state.stats?.renderedSamples?.toString() ?: "Unavailable")
                             Metric("Route",state.stats?.route ?: "Unknown")
                             Metric("Audio focus",state.stats?.focusState ?: "Unavailable")
+                            Metric("Bluetooth round trip",state.stats?.roundTripMs?.let { "$it ms" } ?: "Unavailable")
+                            Metric("Last error",state.lastError ?: "None")
                         }
                     }
                     Text("Receiver buffer is not end-to-end acoustic latency. No raw audio is recorded.")
@@ -179,7 +181,11 @@ private fun HomeCard(state: BridgeState) {
             Text(if(state.muted) "Muted" else if(state.host.stage=="streaming") "Live PCM level" else "No audio playing",
                 color=colors.onSurfaceVariant,style=MaterialTheme.typography.bodySmall)
             HorizontalDivider()
-            Metric("Format",if(state.host.stage=="streaming") "Opus · 48 kHz · Stereo" else "Not negotiated")
+            Metric("Format",if(state.config!=null || state.host.stage=="streaming") "Opus · 48 kHz · Stereo" else "Not negotiated")
+            state.config?.let { c ->
+                Metric("Bitrate","${c.bitrateBps/1000} kbps")
+                Metric("Frame / target buffer","${c.frameMs} / ${c.bufferMs} ms")
+            }
             Metric("Receiver buffer",state.stats?.let{"${it.bufferedMs} ms"} ?: "—")
             Metric("Output route",state.stats?.route?.replace('_',' ') ?: "—")
         }

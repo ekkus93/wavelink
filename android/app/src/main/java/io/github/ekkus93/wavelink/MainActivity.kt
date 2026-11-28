@@ -149,6 +149,10 @@ class MainActivity : ComponentActivity() {
             appendLine("Rendered samples/channel: ${stats?.renderedSamples ?: "unavailable"}")
             appendLine("Route: ${stats?.route ?: "unknown"}")
             appendLine("Focus: ${stats?.focusState ?: "unavailable"}")
+            appendLine("Negotiated bitrate (bit/s): ${state.config?.bitrateBps ?: "unavailable"}")
+            appendLine("Frame duration (ms): ${state.config?.frameMs ?: "unavailable"}")
+            appendLine("Round trip (ms): ${stats?.roundTripMs ?: "unavailable"}")
+            appendLine("Last error: ${state.lastError ?: "none"}")
             appendLine("No device names, addresses, audio or credentials included.")
         }
         getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("WaveLink diagnostics",report))

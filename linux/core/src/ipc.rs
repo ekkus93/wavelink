@@ -1,5 +1,6 @@
 //! Versioned bounded newline-delimited JSON over a per-user Unix socket.
 //! Each connection serves one request; clients poll snapshots for now.
+use crate::identity::{Address, Peer};
 use crate::json::{parse, quote, Invalid};
 use crate::policy::{AudioConfig, Profile};
 use std::io::{self, Read, Write};
@@ -51,7 +52,16 @@ pub enum Command {
     Disconnect,
     Diagnostics,
     Shutdown,
-    Unavailable(String),
+    List,
+    Scan(Option<Address>),
+    Pair(Peer),
+    Connect(Peer),
+    Authorize(Peer),
+    Forget(Peer),
+    Mute(bool),
+    Volume(u8),
+    TestSound,
+    Route(String),
 }
 
 pub struct Request {
@@ -109,8 +119,28 @@ pub fn decode(bytes: &[u8]) -> Result<Request, Invalid> {
             }
             Command::SetCustom(config)
         }
-        "scan" | "list" | "pair" | "authorize" | "connect" | "forget" | "mute" | "volume"
-        | "test_sound" | "route" => Command::Unavailable(name.into()),
+        "list" if arg.is_none() => Command::List,
+        "scan" => Command::Scan(arg.map(|v| Address::parse(v.string()?)).transpose()?),
+        "pair" => Command::Pair(Peer::parse(arg.ok_or(Invalid)?.string()?)?),
+        "connect" => Command::Connect(Peer::parse(arg.ok_or(Invalid)?.string()?)?),
+        "authorize" => Command::Authorize(Peer::parse(arg.ok_or(Invalid)?.string()?)?),
+        "forget" => Command::Forget(Peer::parse(arg.ok_or(Invalid)?.string()?)?),
+        "mute" => Command::Mute(arg.ok_or(Invalid)?.boolean()?),
+        "volume" => {
+            let value = u8::try_from(arg.ok_or(Invalid)?.int()?).map_err(|_| Invalid)?;
+            if value > 100 {
+                return Err(Invalid);
+            }
+            Command::Volume(value)
+        }
+        "test_sound" if arg.is_none() => Command::TestSound,
+        "route" => {
+            let value = arg.ok_or(Invalid)?.string()?;
+            if value.is_empty() || value.len() > 128 || value.chars().any(char::is_control) {
+                return Err(Invalid);
+            }
+            Command::Route(value.into())
+        }
         _ => return Err(Invalid),
     };
     Ok(Request { id, command })

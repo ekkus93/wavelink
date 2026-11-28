@@ -7,3 +7,5 @@ license.workspace = true
 
 [dependencies]
 wavelink-core = { path = "../core" }
+wavelink-platform = { path = "../platform" }
+wavelink-engine = { path = "../engine" }

@@ -1,4 +1,5 @@
 //! Persist only non-secret preferences; backend status is deliberately honest.
+use crate::backend::{Action, Backend};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -14,6 +15,7 @@ pub struct State {
     auto_route: bool,
     reconnect: bool,
     autostart: bool,
+    backend: Backend,
 }
 
 impl State {
@@ -34,6 +36,7 @@ impl State {
             auto_route: false,
             reconnect: false,
             autostart: false,
+            backend: Backend::start(),
         };
         match fs::symlink_metadata(&state.path) {
             Ok(m) => {
@@ -52,6 +55,7 @@ impl State {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
         }
+        let _ = state.backend.send(Action::Refresh);
         Ok(state)
     }
 
@@ -121,19 +125,39 @@ impl State {
     }
 
     fn snapshot(&self) -> String {
-        format!("{{\"state\":\"disconnected\",\"backend_ready\":false,\"sink_available\":false,\"phone\":null,\"rtt_ms\":null,\"level\":null,\"volume\":null,\"muted\":null,\"preferences\":{},\"notice\":\"Bluetooth and audio backend integration pending\"}}", self.preferences())
+        format!("{{\"state\":{},\"backend_ready\":false,\"sink_available\":{},\"phone\":null,\"rtt_ms\":{},\"level\":null,\"volume\":null,\"muted\":null,\"preferences\":{},\"devices\":{},\"notice\":{}}}",
+            quote(self.backend.phase), self.backend.sink,
+            self.backend.rtt.map_or("null".into(), |n| n.to_string()),
+            self.preferences(), self.backend.devices,
+            quote(self.backend.error.unwrap_or("Physical link security and shared contract validation pending")))
+    }
+
+    fn submit(&mut self, id: u32, action: Action) -> (String, bool) {
+        match self.backend.send(action) {
+            Ok(()) => (reply(id, true, r#"{"queued":true}"#), false),
+            Err(e) => (error(id, e), false),
+        }
     }
 
     pub fn handle(&mut self, req: Request) -> (String, bool) {
         let id = req.id;
+        self.backend.refresh();
         let before = self.preferences();
         match req.command {
             Command::Status | Command::Diagnostics => {
                 return (reply(id, true, &self.snapshot()), false)
             }
             Command::Shutdown => return (reply(id, true, "null"), true),
-            Command::Disconnect => return (reply(id, true, &self.snapshot()), false),
-            Command::Unavailable(_) | Command::SetAutostart(_) => {
+            Command::List => {
+                return (reply(id, true, &self.backend.devices), false);
+            }
+            Command::Scan(adapter) => return self.submit(id, Action::Scan(adapter)),
+            Command::Pair(peer) => return self.submit(id, Action::Pair(peer)),
+            Command::Connect(peer) => return self.submit(id, Action::Connect(peer, self.config)),
+            Command::Authorize(peer) => return self.submit(id, Action::Authorize(peer)),
+            Command::Forget(peer) => return self.submit(id, Action::Forget(peer)),
+            Command::Disconnect => return self.submit(id, Action::Disconnect),
+            Command::Mute(_) | Command::Volume(_) | Command::TestSound | Command::Route(_) | Command::SetAutostart(_) => {
                 return (error(id, "backend_unavailable"), false)
             }
             Command::SetAutoRoute(v) => self.auto_route = v,

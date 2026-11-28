@@ -103,7 +103,7 @@ impl Recovery {
     }
 
     pub fn poll(&mut self, now: u64) -> Option<Attempt> {
-        if self.phase != Phase::RetryWait || !self.retry_at.is_some_and(|at| now >= at) {
+        if self.phase != Phase::RetryWait || self.retry_at.is_none_or(|at| now < at) {
             return None;
         }
         self.retry_at = None;

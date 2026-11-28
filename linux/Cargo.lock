@@ -42,4 +42,6 @@ name = "wavelinkd"
 version = "0.1.0"
 dependencies = [
  "wavelink-core",
+ "wavelink-engine",
+ "wavelink-platform",
 ]

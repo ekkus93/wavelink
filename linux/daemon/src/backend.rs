@@ -1,0 +1,333 @@
+//! Dedicated backend owner. BlueZ calls never block the local IPC thread.
+//! Physical streaming is gated until the shared contract and security proof
+//! have been validated. The session loop is compiled, not a fake success.
+use std::fs::File;
+use std::io::{Read, Write};
+use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
+use std::time::{Duration, Instant};
+use wavelink_core::host_wire::Event;
+use wavelink_core::identity::{Address, Peer};
+use wavelink_core::json::quote;
+use wavelink_core::policy::AudioConfig;
+use wavelink_core::session::State;
+use wavelink_engine::Engine;
+use wavelink_platform::live::LiveSession;
+
+pub enum Action {
+    Refresh,
+    Scan(Option<Address>),
+    Pair(Peer),
+    Connect(Peer, AudioConfig),
+    Authorize(Peer),
+    Forget(Peer),
+    Disconnect,
+}
+
+struct ResultUpdate {
+    devices: Option<String>,
+    phase: &'static str,
+    error: Option<&'static str>,
+    sink: bool,
+    rtt: Option<u64>,
+}
+
+impl ResultUpdate {
+    fn phase(phase: &'static str, error: Option<&'static str>) -> Self {
+        Self {
+            devices: None,
+            phase,
+            error,
+            sink: false,
+            rtt: None,
+        }
+    }
+}
+
+pub struct Backend {
+    tx: SyncSender<Action>,
+    rx: Receiver<ResultUpdate>,
+    pub devices: String,
+    pub phase: &'static str,
+    pub error: Option<&'static str>,
+    pub sink: bool,
+    pub rtt: Option<u64>,
+}
+
+impl Backend {
+    pub fn start() -> Self {
+        let (tx, commands) = mpsc::sync_channel(8);
+        let (updates, rx) = mpsc::sync_channel(8);
+        std::thread::spawn(move || worker(commands, updates, open_verified));
+        Self {
+            tx,
+            rx,
+            devices: "[]".into(),
+            phase: "disconnected",
+            error: None,
+            sink: false,
+            rtt: None,
+        }
+    }
+
+    pub fn refresh(&mut self) {
+        for update in self.rx.try_iter() {
+            if let Some(devices) = update.devices {
+                self.devices = devices;
+            }
+            self.phase = update.phase;
+            self.error = update.error;
+            self.sink = update.sink;
+            self.rtt = update.rtt;
+        }
+    }
+
+    pub fn send(&mut self, action: Action) -> Result<(), &'static str> {
+        self.refresh();
+        self.tx.try_send(action).map_err(|e| match e {
+            TrySendError::Full(_) => "backend_busy",
+            TrySendError::Disconnected(_) => "backend_unavailable",
+        })
+    }
+}
+
+/// Only construct after fresh OS link/bond verification and authenticated
+/// first-use identity proof. The actual verifier is a hardware release gate.
+struct Verified<T>(T);
+
+fn open_verified(_peer: &Peer) -> Result<Verified<File>, &'static str> {
+    // No protocol freeze or physical pairing security evidence yet.
+    // Claude Code: obtain candidate fd with platform::rfcomm_candidate,
+    // confirm actual authenticated/encrypted bond + peer binding, then return
+    // Verified(fd). Never use display name or a UI click alone as evidence.
+    Err("security_validation_required")
+}
+
+fn nonce() -> std::io::Result<String> {
+    let mut bytes = [0u8; 16];
+    File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+struct Session<T> {
+    peer: Peer,
+    live: LiveSession<T>,
+    config: AudioConfig,
+    approved: bool,
+    selected: bool,
+    starting: bool,
+}
+
+impl<T: Read + Write> Session<T> {
+    fn new(peer: Peer, verified: Verified<T>, config: AudioConfig, now: u64) -> Result<Self, &'static str> {
+        let nonce = nonce().map_err(|_| "entropy_unavailable")?;
+        let engine = Engine::new(verified.0, true, "WaveLink Linux", &nonce, now)
+            .map_err(|_| "protocol_error")?;
+        Ok(Self {
+            peer,
+            live: LiveSession::new(engine),
+            config,
+            approved: false,
+            selected: false,
+            starting: false,
+        })
+    }
+
+    fn authorize(&mut self, peer: &Peer, now: u64) -> Result<(), &'static str> {
+        if peer != &self.peer || self.approved || self.live.state() != State::Authorizing {
+            return Err("approval_not_pending");
+        }
+        self.live.authorize(true, now).map_err(|_| "authorization_failed")?;
+        self.approved = true;
+        Ok(())
+    }
+
+    fn poll(&mut self, now: u64) -> Result<ResultUpdate, &'static str> {
+        let events = self.live.poll(now).map_err(|_| "session_failed")?;
+        for event in events {
+            match event {
+                Event::Selected(false) => return Err("selection_rejected"),
+                Event::Started(false) => return Err("start_rejected"),
+                Event::Stats(stats) => {
+                    if let Ok(o) = stats.object() {
+                        let focus = o.get("focus_state").and_then(|v| v.string().ok());
+                        if matches!(focus, Some("lost" | "lost_transient" | "unavailable"))
+                            && self.live.state() == State::Streaming
+                        {
+                            self.live.stop("focus_lost", now).map_err(|_| "stop_failed")?;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if self.live.state() == State::Ready && self.approved {
+            if !self.selected {
+                self.live.select(self.config, now).map_err(|_| "select_failed")?;
+                self.selected = true;
+            } else if !self.starting {
+                self.live.start(now).map_err(|_| "start_failed")?;
+                self.starting = true;
+            }
+        }
+        let phase = match self.live.state() {
+            State::AwaitHello => "hello",
+            State::Authorizing => "authorizing",
+            State::Negotiating => "negotiating",
+            State::Ready => "ready",
+            State::Starting => "starting",
+            State::Streaming => "streaming",
+            State::Stopping => "stopping",
+            State::Closed => return Err("session_closed"),
+        };
+        Ok(ResultUpdate {
+            devices: None,
+            phase,
+            error: None,
+            sink: self.live.sink_state().is_some_and(|s| s >= 1),
+            rtt: self.live.counters().rtt_ms,
+        })
+    }
+}
+
+fn inventory() -> Result<String, &'static str> {
+    let adapters = wavelink_platform::adapters().map_err(|_| "bluez_unavailable")?;
+    let devices = wavelink_platform::devices().map_err(|_| "bluez_unavailable")?;
+    let mut records = Vec::new();
+    for d in devices.into_iter().take(32) {
+        let Some(a) = adapters.iter().find(|a| a.path == d.adapter_path) else {
+            continue;
+        };
+        let Ok(peer) = Peer::parse(&format!("{}/{}", a.address, d.address)) else {
+            continue;
+        };
+        let name: String = d.alias.chars().filter(|c| !c.is_control()).take(64).collect();
+        records.push(format!(
+            "{{\"id\":{},\"name\":{},\"suffix\":{},\"paired\":{},\"bonded\":{},\"adapter_powered\":{}}}",
+            quote(&peer.id()), quote(&name), quote(peer.phone.suffix()), d.paired, d.bonded, a.powered
+        ));
+    }
+    Ok(format!("[{}]", records.join(",")))
+}
+
+fn scan(adapter: Option<Address>) -> Result<(), &'static str> {
+    let adapters = wavelink_platform::adapters().map_err(|_| "bluez_unavailable")?;
+    let powered: Vec<_> = adapters.iter().filter(|a| a.powered).collect();
+    let address = match adapter {
+        Some(a) => a,
+        None if powered.len() == 1 => Address::parse(&powered[0].address).map_err(|_| "invalid_adapter")?,
+        None => return Err("select_powered_adapter"),
+    };
+    wavelink_platform::scan(&address, 5000).map_err(|_| "scan_failed")
+}
+
+fn publish(tx: &SyncSender<ResultUpdate>, update: ResultUpdate) {
+    // Snapshot is best effort; no blocking the audio owner on slow GUI.
+    let _ = tx.try_send(update);
+}
+
+fn worker<T: Read + Write>(
+    rx: Receiver<Action>,
+    tx: SyncSender<ResultUpdate>,
+    connector: impl Fn(&Peer) -> Result<Verified<T>, &'static str>,
+) {
+    let clock = Instant::now();
+    let mut session: Option<Session<T>> = None;
+    let mut last_publish = 0;
+    loop {
+        let now = clock.elapsed().as_millis() as u64;
+        match rx.recv_timeout(Duration::from_millis(if session.is_some() { 2 } else { 100 })) {
+            Ok(Action::Disconnect) => {
+                session = None;
+                publish(&tx, ResultUpdate::phase("disconnected", None));
+            }
+            Ok(Action::Connect(peer, config)) => {
+                if session.is_some() {
+                    publish(&tx, ResultUpdate::phase("busy", Some("disconnect_first")));
+                    continue;
+                }
+                publish(&tx, ResultUpdate::phase("connecting", None));
+                match connector(&peer).and_then(|v| Session::new(peer, v, config, now)) {
+                    Ok(s) => session = Some(s),
+                    Err(e) => publish(&tx, ResultUpdate::phase("disconnected", Some(e))),
+                }
+            }
+            Ok(Action::Authorize(peer)) => {
+                if let Some(s) = &mut session {
+                    if let Err(e) = s.authorize(&peer, now) {
+                        session = None;
+                        publish(&tx, ResultUpdate::phase("disconnected", Some(e)));
+                    }
+                } else {
+                    publish(&tx, ResultUpdate::phase("disconnected", Some("approval_not_pending")));
+                }
+            }
+            Ok(Action::Forget(peer)) => {
+                if session.as_ref().is_some_and(|s| s.peer == peer) {
+                    session = None;
+                }
+                // Persistent approval is intentionally not stored until bond
+                // incarnation can be verified. Never remove OS bonds silently.
+                publish(&tx, ResultUpdate::phase("disconnected", None));
+            }
+            Ok(action) => {
+                if session.is_some() {
+                    publish(&tx, ResultUpdate::phase("busy", Some("disconnect_first")));
+                    continue;
+                }
+                let result = match action {
+                    Action::Refresh => Ok(()),
+                    Action::Scan(adapter) => {
+                        publish(&tx, ResultUpdate::phase("scanning", None));
+                        scan(adapter)
+                    }
+                    Action::Pair(peer) => {
+                        publish(&tx, ResultUpdate::phase("pairing", None));
+                        wavelink_platform::pair(&peer).map_err(|_| "pair_failed")
+                    }
+                    _ => unreachable!(),
+                };
+                let list = inventory();
+                let error = result.err().or_else(|| list.as_ref().err().copied());
+                let mut update = ResultUpdate::phase("disconnected", error);
+                update.devices = list.ok();
+                publish(&tx, update);
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        if let Some(s) = &mut session {
+            let now = clock.elapsed().as_millis() as u64;
+            match s.poll(now) {
+                Ok(update) if now.saturating_sub(last_publish) >= 100 => {
+                    publish(&tx, update);
+                    last_publish = now;
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    session = None;
+                    publish(&tx, ResultUpdate::phase("disconnected", Some(e)));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wavelink_core::policy::Profile;
+
+    #[test]
+    fn physical_connector_fails_closed() {
+        let p = Peer::parse("11:22:33:44:55:66/AA:BB:CC:DD:EE:FF").unwrap();
+        assert!(matches!(open_verified(&p), Err("security_validation_required")));
+        let (tx, rx) = mpsc::sync_channel(8);
+        let (updates, results) = mpsc::sync_channel(8);
+        let join = std::thread::spawn(move || worker(rx, updates, open_verified));
+        tx.send(Action::Connect(p, Profile::Balanced.config())).unwrap();
+        assert_eq!(results.recv_timeout(Duration::from_secs(1)).unwrap().phase, "connecting");
+        assert_eq!(results.recv_timeout(Duration::from_secs(1)).unwrap().error, Some("security_validation_required"));
+        drop(tx);
+        join.join().unwrap();
+    }
+}

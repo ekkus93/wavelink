@@ -260,5 +260,38 @@ class SessionTests(unittest.TestCase):
         with self.assertRaises(ProtocolError):
             p.audio(0,0)
 
+    def test_ack_deadlines_and_missing_pong_with_other_traffic(self):
+        p=Pair()
+        p.authorize()
+        p.send("host",K.SELECT,CONFIG)
+        with self.assertRaises(ProtocolError):
+            p.host.advance(3000)
+        p=Pair()
+        p.stream()
+        p.send("host",K.SET_BITRATE,{"epoch":1,"bitrate":96000})
+        with self.assertRaises(ProtocolError):
+            p.host.advance(3000)
+        p=Pair()
+        p.authorize()
+        p.send("host",K.PING,{"token":1})
+        # Receiving valid other traffic cannot hide a missing PONG.
+        p.now=5000
+        p.phone.advance(5000)
+        p.send("phone",K.PING,{"token":2})
+        with self.assertRaises(ProtocolError):
+            p.host.advance(6000)
+
+    def test_random_illegal_preapproval_messages_fail_closed(self):
+        rng=random.Random(222)
+        for _ in range(500):
+            p=Pair()
+            p.both_hello()
+            k,body=rng.choice([(K.SELECT,CONFIG),(K.START,start()),(K.STOP,{**identity(),"reason":"idle"}),
+                              (K.SET_BITRATE,{"epoch":1,"bitrate":96000})])
+            frame=control(k,1,body,"host")
+            with self.assertRaises(ProtocolError):
+                p.phone.receive(frame,0)
+            self.assertEqual(p.phone.state,"closed")
+
 if __name__=="__main__":
     unittest.main()

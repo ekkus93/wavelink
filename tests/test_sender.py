@@ -79,3 +79,30 @@ class SenderTests(unittest.TestCase):
         s.close()
         self.assertEqual(s.pending_bytes,0)
         self.assertEqual(Sender().pending_bytes,0)
+
+    def test_stop_barrier_preserves_partial_but_drops_unsent_audio(self):
+        s=Sender()
+        out=bytearray()
+        def write(data):
+            n=min(11,len(data))
+            out.extend(data[:n])
+            return n
+        s.enqueue(audio(0),0)
+        s.step(0,write)
+        s.enqueue(audio(1),1)
+        stop=Frame(8,0,0,0,b'{"stream":1,"epoch":1,"reason":"idle"}')
+        s.enqueue(stop,2)
+        self.assertEqual(s.dropped,1)
+        with self.assertRaises(BufferError):
+            s.enqueue(audio(2),3)
+        with self.assertRaises(BufferError):
+            s.resume_audio()
+        for t in range(3,100):
+            s.step(t,write)
+            if not s.pending_bytes:
+                break
+        d=Decoder()
+        self.assertEqual(list(d.feed(out)),[audio(0),stop])
+        d.finish()
+        s.resume_audio() # test-only equivalent of STOP_ACK and next START_ACK
+        s.enqueue(audio(0),101)

@@ -26,6 +26,7 @@ class Sender:
         self.last_ms=0
         self.last_progress=None
         self.closed=False
+        self.audio_enabled=True
         self.dropped=0
         self.peak_bytes=0
 
@@ -52,6 +53,8 @@ class Sender:
         self._expire(now)
         wire=encode(frame)
         if frame.kind==7:
+            if not self.audio_enabled:
+                raise BufferError("audio blocked until fresh acknowledged START")
             if len(self.audio)>=self.MAX_AUDIO:
                 self.audio.popleft()
                 self.dropped+=1
@@ -59,6 +62,14 @@ class Sender:
         else:
             if len(self.control)>=self.MAX_CONTROL:
                 raise BufferError("control queue full")
+            if frame.kind==8:
+                # STOP is a barrier: abandon unsent audio, preserve only bytes already started.
+                self.audio_enabled=False
+                self.dropped+=len(self.audio)
+                self.audio.clear()
+                if self.active and self.active.audio and self.active.offset==0:
+                    self.active=None
+                    self.dropped+=1
             self.control.append(Pending(wire,now,False))
         self.peak_bytes=max(self.peak_bytes,self.pending_bytes)
 
@@ -96,6 +107,12 @@ class Sender:
                 if not self.audio and not self.control:
                     self.last_progress=None
         return n
+
+    def resume_audio(self):
+        """Caller must observe STOP_ACK and fresh START_ACK before invoking."""
+        if self.closed or self.active or self.control or self.audio:
+            raise BufferError("previous epoch not drained")
+        self.audio_enabled=True
 
     def close(self):
         self.closed=True

@@ -56,7 +56,9 @@ class Session:
         self.now=now
         if self.state=="closed":
             return
-        if (self.deadline is not None and now>=self.deadline) or now-self.last_rx>=6000:
+        outstanding=self.ping[self.role]
+        if ((self.deadline is not None and now>=self.deadline) or now-self.last_rx>=6000
+                or (outstanding is not None and now-outstanding[1]>=6000)):
             self.fail("session deadline")
 
     def grant_local(self):
@@ -173,7 +175,7 @@ class Session:
             self.next_audio=(f.sequence+1)&U32
             self.next_ts=f.timestamp+self.selected["frame_ms"]*48
         elif k==Kind.STOP:
-            self.require(self.state=="streaming" and b["epoch"]==self.epoch,"STOP epoch/state")
+            self.require(self.state=="streaming" and b["epoch"]==self.epoch and self.bitrate_pending is None,"STOP epoch/state or pending bitrate")
             self.bitrate_pending=None
             self.state="stop_ack"
             self.deadline=self.now+3000
@@ -190,6 +192,7 @@ class Session:
         elif k==Kind.SET_BITRATE:
             self.require(self.state=="streaming" and b["epoch"]==self.epoch and self.bitrate_pending is None,"invalid bitrate transaction")
             self.bitrate_pending=b["bitrate"]
+            self.deadline=self.now+3000
         elif k==Kind.BITRATE_ACK:
             self.require(self.state=="streaming" and b["epoch"]==self.epoch and self.bitrate_pending is not None,"unexpected bitrate ACK")
             expected=self.bitrate_pending if b["accepted"] else self.selected["bitrate"]
@@ -197,6 +200,7 @@ class Session:
             if b["accepted"]:
                 self.selected={**self.selected,"bitrate":expected}
             self.bitrate_pending=None
+            self.deadline=None
         else:
             self.fail("unhandled state")
 

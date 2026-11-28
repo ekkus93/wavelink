@@ -4,4 +4,5 @@
 pub mod decoder;
 pub mod framing;
 pub mod policy;
+pub mod session;
 pub mod writer;

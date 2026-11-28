@@ -102,6 +102,20 @@ jobs:
           kotlinc -version 2>&1 | tee candidate-evidence/kotlinc.txt
           kotlinc platform-android/android/protocol/src/main/kotlin/io/github/ekkus93/wavelink/protocol/FrameCodec.kt tests/cross_language/KotlinHarness.kt -include-runtime -d "$RUNNER_TEMP/wavelink-kotlin-harness.jar"
           java -jar "$RUNNER_TEMP/wavelink-kotlin-harness.jar" candidate-evidence/vectors.tsv | tee candidate-evidence/kotlin-tests.txt
+      - name: Actual host and phone wire session
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libopus-dev
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          kotlinc platform-android/android/protocol/src/main/kotlin/io/github/ekkus93/wavelink/protocol/*.kt tests/cross_language/PhoneHarness.kt -include-runtime -d "$RUNNER_TEMP/wavelink-phone.jar"
+          root="$PWD"
+          cd platform-linux/linux
+          rustc --edition=2021 "$root/tests/cross_language/host.rs" -o "$RUNNER_TEMP/wavelink-host"
+          cd "$root"
+          timeout 60s "$RUNNER_TEMP/wavelink-host" "$RUNNER_TEMP/wavelink-phone.jar" candidate-evidence/received.tsv candidate-evidence/expected.tsv 2>&1 | tee candidate-evidence/wire-session.txt
+          cmp candidate-evidence/received.tsv candidate-evidence/expected.tsv
       - name: Candidate evidence checksums
         if: always()
         run: |

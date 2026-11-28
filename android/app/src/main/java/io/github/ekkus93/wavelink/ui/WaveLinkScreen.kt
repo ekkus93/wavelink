@@ -167,7 +167,7 @@ private fun HomeCard(state: BridgeState) {
             Surface(shape=MaterialTheme.shapes.extraLarge,color=colors.primaryContainer) {
                 Text(when(state.host.stage) {
                     "streaming" -> "Streaming"; "connected" -> "Connected"; "approval" -> "Approval required"
-                    "listening" -> "Listening"; "stopping" -> "Stopping"; "error" -> "Unavailable"; else -> if(state.host.active) "Connecting" else "Disconnected"
+                    "listening" -> "Listening"; "waiting_radio" -> "Bluetooth off"; "reconnecting" -> "Reconnecting"; "stopping" -> "Stopping"; "error" -> "Unavailable"; else -> if(state.host.active) "Connecting" else "Disconnected"
                 },Modifier.padding(horizontal=14.dp,vertical=8.dp),color=colors.onPrimaryContainer,style=MaterialTheme.typography.labelLarge)
             }
             Text(if(state.host.peerName.isNotBlank()) state.host.peerName else "Your phone, your speaker",style=MaterialTheme.typography.headlineSmall)

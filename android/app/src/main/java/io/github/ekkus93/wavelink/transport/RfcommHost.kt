@@ -20,6 +20,8 @@ import java.io.IOException
 import java.security.SecureRandom
 import java.net.ProtocolException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import io.github.ekkus93.wavelink.security.ApprovalGate
 
 data class HostStatus(
@@ -50,6 +52,8 @@ internal class RfcommHost(
     private val stopped = AtomicBoolean(false)
     private val random = SecureRandom()
     private val approval = ApprovalGate()
+    private val stopSignal = CountDownLatch(1)
+    private val admission = PeerAdmission()
     private val engine = PlaybackWorker(app).apply { volume = initialVolume; muted = initialMuted }
     private var listener: BluetoothServerSocket? = null
     private var socket: BluetoothSocket? = null
@@ -67,62 +71,100 @@ internal class RfcommHost(
 
     @SuppressLint("MissingPermission")
     private fun listen() {
-        var local: BluetoothServerSocket? = null
         var terminal = "Listener stopped"
+        val retry = RetrySchedule()
         try {
-            if (!hasPermission()) throw SecurityException("Nearby Devices permission missing")
-            val adapter = app.getSystemService(BluetoothManager::class.java)?.adapter
-                ?: throw IOException("No Bluetooth adapter")
-            if (!adapter.isEnabled) throw IOException("Bluetooth is off")
-            val server = adapter.listenUsingRfcommWithServiceRecord("WaveLink", SecureRfcommProbe.SERVICE_UUID)
-            local = server
-            synchronized(lock) {
-                if (stopped.get()) return
-                listener = server
-            }
-            onStatus(HostStatus(true,"listening","Waiting for a paired computer"))
             while (!stopped.get()) {
-                val incoming = server.accept()
-                synchronized(lock) {
-                    if (stopped.get()) {
-                        closeQuietly(incoming)
-                        return
-                    }
-                    socket = incoming
+                if (!hasPermission()) throw SecurityException("Nearby Devices permission missing")
+                val adapter = app.getSystemService(BluetoothManager::class.java)?.adapter
+                if (adapter == null) {
+                    terminal = "No Bluetooth adapter"
+                    break
                 }
+                if (!adapter.isEnabled) {
+                    onStatus(HostStatus(true,"waiting_radio","Bluetooth is off · waiting for you to enable it"))
+                    retry.reset()
+                    stopSignal.await(1000, TimeUnit.MILLISECONDS)
+                    continue
+                }
+                var local: BluetoothServerSocket? = null
                 try {
-                    if (!hasPermission() || incoming.remoteDevice.bondState != BluetoothDevice.BOND_BONDED) {
-                        onFailure("Unpaired computer rejected")
-                        onStatus(HostStatus(true,"listening","Unpaired computer rejected"))
-                        continue
+                    val server = adapter.listenUsingRfcommWithServiceRecord("WaveLink", SecureRfcommProbe.SERVICE_UUID)
+                    local = server
+                    synchronized(lock) {
+                        if (stopped.get()) return
+                        listener = server
                     }
-                    runPeer(incoming)
-                } catch (_: SecurityException) {
-                    if (!stopped.get()) onFailure("Peer permission revoked")
-                } catch (e: ProtocolException) {
-                    if (!stopped.get()) onFailure("Protocol rejected: " + (e.message ?: "invalid message").take(100))
-                } catch (e: Exception) {
-                    if (!stopped.get()) onFailure(when(e.message) {
-                        "Audio focus lost", "Playback unavailable", "Native decoder unavailable" -> e.message!!
-                        else -> "Transport closed or playback failed"
-                    })
+                    onStatus(HostStatus(true,"listening","Waiting for a paired computer"))
+                    while (!stopped.get()) {
+                        val incoming = server.accept()
+                        retry.reset()
+                        synchronized(lock) {
+                            if (stopped.get()) {
+                                closeQuietly(incoming)
+                                return
+                            }
+                            socket = incoming
+                        }
+                        var admittedAddress: String? = null
+                        val connectedAt = SystemClock.elapsedRealtime()
+                        try {
+                            if (!hasPermission() || incoming.remoteDevice.bondState != BluetoothDevice.BOND_BONDED) {
+                                onFailure("Unpaired computer rejected")
+                                continue
+                            }
+                            val address = incoming.remoteDevice.address
+                            if (!admission.allow(address, connectedAt)) {
+                                onFailure("Peer reconnect declined or cooling down")
+                                continue
+                            }
+                            admittedAddress = address
+                            runPeer(incoming)
+                        } catch (_: SecurityException) {
+                            if (!stopped.get()) onFailure("Peer permission revoked")
+                        } catch (e: ProtocolException) {
+                            if (!stopped.get()) onFailure("Protocol rejected: " + (e.message ?: "invalid message").take(100))
+                        } catch (e: Exception) {
+                            if (!stopped.get()) onFailure(when(e.message) {
+                                "Audio focus lost", "Playback unavailable", "Native decoder unavailable" -> e.message!!
+                                else -> "Transport closed or playback failed"
+                            })
+                        } finally {
+                            approval.clear()
+                            synchronized(lock) { connection = null; socket = null }
+                            closeQuietly(incoming)
+                            onStats(null, 0f)
+                            onConfig(null)
+                            admittedAddress?.let { address ->
+                                val now = SystemClock.elapsedRealtime()
+                                admission.closed(address, now, now-connectedAt >= 30000L)
+                            }
+                            // Bound rapid rejected-connection loops without blocking UI.
+                            if (!stopped.get()) {
+                                onStatus(HostStatus(true,"listening","Waiting for a paired computer"))
+                                stopSignal.await(150,TimeUnit.MILLISECONDS)
+                            }
+                        }
+                    }
+                } catch (_: IOException) {
+                    if (stopped.get()) return
+                    if (!hasPermission()) throw SecurityException("Nearby Devices permission missing")
+                    val delay = retry.nextDelayMs()
+                    onStatus(HostStatus(true,"reconnecting","Bluetooth listener unavailable · retrying"))
+                    stopSignal.await(delay, TimeUnit.MILLISECONDS)
                 } finally {
-                    approval.clear()
-                    synchronized(lock) { connection = null; socket = null }
-                    closeQuietly(incoming)
-                    onStats(null, 0f)
-                    onConfig(null)
+                    closeQuietly(local)
+                    synchronized(lock) { listener = null }
                 }
-                if (!stopped.get()) onStatus(HostStatus(true,"listening","Waiting for a paired computer"))
             }
         } catch (_: SecurityException) {
             terminal = "Nearby Devices permission missing or revoked"
-        } catch (e: IOException) {
-            terminal = if (stopped.get()) "Disconnected" else
-                if (e.message == "No Bluetooth adapter" || e.message == "Bluetooth is off") e.message!! else "Bluetooth listener unavailable"
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            terminal = "Listener interrupted"
+        } catch (_: RuntimeException) {
+            terminal = "Bluetooth listener unavailable"
         } finally {
-            closeQuietly(local)
-            synchronized(lock) { listener = null }
             if (!stopped.get()) onStatus(HostStatus(false,"error",terminal))
         }
     }
@@ -170,7 +212,7 @@ internal class RfcommHost(
                     onStatus(HostStatus(true,stage,msg,name,suffix))
                 }
             },
-            localDecision = { approval.consume() },
+            localDecision = { approval.consume()?.also { if (!it) admission.deny(device.address) } },
             stillAllowed = {
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastBondCheck >= 1000 || lastBondCheck == 0L) {
@@ -196,6 +238,7 @@ internal class RfcommHost(
     fun retire(onRetired: () -> Unit) {
         if (!stopped.compareAndSet(false,true)) return
         approval.clear()
+        stopSignal.countDown()
         engine.cancelNow()
         Thread({
             val resources = synchronized(lock) { Triple(connection, socket, listener) }

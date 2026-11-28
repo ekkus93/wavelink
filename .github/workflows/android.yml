@@ -1,0 +1,58 @@
+name: Android
+on:
+  push:
+    branches: [ralph/wavelink-android, master]
+    paths: ['android/**', '.github/workflows/android.yml', 'docs/PHASE_1_ANDROID_TODO.md', 'docs/android/**']
+  pull_request:
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GRADLE_VERSION: '8.11.1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Select JDK 17 and Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Install version-pinned Gradle
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          dist="gradle-${GRADLE_VERSION}-bin.zip"
+          curl --fail --silent --show-error --location --retry 3 "https://services.gradle.org/distributions/$dist" -o "$dist"
+          curl --fail --silent --show-error --location --retry 3 "https://services.gradle.org/distributions/$dist.sha256" -o "$dist.sha256"
+          printf '%s  %s\n' "$(cat "$dist.sha256")" "$dist" | sha256sum -c -
+          unzip -q "$dist"
+          echo "$RUNNER_TEMP/gradle-$GRADLE_VERSION/bin" >> "$GITHUB_PATH"
+      - name: Build, lint and test
+        working-directory: android
+        run: gradle --no-daemon --stacktrace :protocol:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - name: Create exact SHA artifact manifest
+        if: success()
+        shell: bash
+        run: |
+          printf 'commit=%s\n' "$GITHUB_SHA" > android/artifact-manifest.txt
+          sha256sum android/app/build/outputs/apk/debug/*.apk >> android/artifact-manifest.txt
+      - name: Upload reports and debug APK
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android-${{ github.sha }}
+          path: |
+            android/app/build/outputs/apk/debug/
+            android/app/build/reports/
+            android/app/build/test-results/
+            android/protocol/build/reports/
+            android/protocol/build/test-results/
+            android/artifact-manifest.txt
+          if-no-files-found: warn

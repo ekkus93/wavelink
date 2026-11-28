@@ -66,6 +66,7 @@ class AudioTrackSink(private val frameSamples: Int, targetBufferMs: Int) : AutoC
             val count = track.write(pcm, offset, pcm.size - offset, AudioTrack.WRITE_NON_BLOCKING)
             if (count < 0) throw IOException("AudioTrack write failed: " + count)
             if (count > 0) {
+                if (count % 2 != 0 || count > pcm.size - offset) throw IOException("Invalid stereo write count")
                 offset += count
                 submitted += count / 2
                 lastProgress = SystemClock.elapsedRealtime()

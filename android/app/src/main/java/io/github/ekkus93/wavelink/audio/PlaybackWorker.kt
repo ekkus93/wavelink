@@ -13,11 +13,9 @@ import io.github.ekkus93.wavelink.protocol.MediaAdvance
 import io.github.ekkus93.wavelink.protocol.PlaybackStats
 import io.github.ekkus93.wavelink.protocol.SpeakerEngine
 import java.io.IOException
-import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -29,7 +27,7 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
     private val audio = context.applicationContext.getSystemService(AudioManager::class.java)
     @Volatile private var current: Run? = null
     @Volatile var volume: Float = 1f
-        set(value) { field = value.coerceIn(0f, 1f) }
+        set(value) { if (value.isFinite()) field = value.coerceIn(0f, 1f) }
     @Volatile var muted: Boolean = false
     val level: Float get() = current?.level ?: 0f
     val failure: String? get() = current?.failure
@@ -47,15 +45,7 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
         val run = current ?: throw IOException("Audio engine unavailable")
         if (run.epoch != epoch || run.failure != null) throw IOException("Audio epoch unavailable")
         if (run.stopping.get()) throw IOException("Audio engine stopping")
-        val item = Packet(packet.copyOf(), advance, SystemClock.elapsedRealtime())
-        if (run.queue.size >= run.pendingLimit || !run.queue.offer(item)) {
-            // Drop the entire pending compressed backlog and reset the decoder before
-            // the newest packet. Reliable transport cannot remove already-written bytes.
-            val removed = run.queue.size
-            run.queue.clear()
-            run.dropped.addAndGet(removed.toLong())
-            if (!run.queue.offer(item.copy(advance = MediaAdvance(0, 0, true)))) throw IOException("Queue unavailable")
-        }
+        run.queue.offer(packet, advance)
     }
     override fun stats(): PlaybackStats {
         val r = current ?: return PlaybackStats(muted = muted)
@@ -74,15 +64,11 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
         current = null
     }
 
-    private data class Packet(val bytes: ByteArray, val advance: MediaAdvance, val arrivedMs: Long)
-
     private inner class Run(val config: ControlSchemas.Select, val epoch: Long) {
         // 150 ms maximum encoded queue, with additional platform buffer budget checked below.
-        val queue = ArrayBlockingQueue<Packet>(150 / config.frameMs)
-        @Volatile var pendingLimit = 1
+        val queue = CompressedPacketQueue(150 / config.frameMs, 200L) { SystemClock.elapsedRealtime() }
         val ready = CountDownLatch(1)
         val stopping = AtomicBoolean(false)
-        val dropped = AtomicLong()
         @Volatile var prepared = false
         @Volatile var failure: String? = null
         @Volatile var snapshot = PlaybackStats()
@@ -121,9 +107,9 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
                 focus = "focused"
                 OpusDecoder().use { decoder ->
                     AudioTrackSink(frameSamples, config.bufferMs).use { sink ->
-                        val maxQueued = ((250 - sink.capacityMs - config.frameMs) / config.frameMs).coerceAtMost(queue.remainingCapacity())
+                        val maxQueued = ((250 - sink.capacityMs - config.frameMs) / config.frameMs).coerceAtMost(queue.capacity)
                         if (maxQueued < 1) throw IOException("Audio buffer budget unavailable")
-                        pendingLimit = maxQueued
+                        queue.setLimit(maxQueued)
                         val target = ((config.bufferMs + config.frameMs - 1) / config.frameMs).coerceIn(1, maxQueued)
                         prepared = true
                         ready.countDown()
@@ -140,15 +126,8 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
                                 // focus loss and require fresh START/reconnect. No stale PCM resume.
                                 throw IOException("Audio focus lost")
                             }
-                            while (queue.size > maxQueued) {
-                                if (queue.poll() != null) dropped.incrementAndGet()
-                                if (started) {
-                                    renderedBase += sink.renderedSamples()
-                                    sink.stopAndFlush(); decoder.reset(); started = false; startWait = 0
-                                }
-                            }
                             if (!started) {
-                                if (queue.isEmpty()) { startWait = 0; Thread.sleep(5); continue }
+                                if (queue.size == 0) { startWait = 0; Thread.sleep(5); continue }
                                 if (startWait == 0L) startWait = SystemClock.elapsedRealtime()
                                 if (queue.size < target && SystemClock.elapsedRealtime() - startWait < 120) {
                                     Thread.sleep(5); continue
@@ -160,14 +139,8 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
                                 gain = volume; lastMute = muted
                                 sink.setLocalGain(gain, lastMute)
                             }
-                            val item = queue.poll(20, TimeUnit.MILLISECONDS)
+                            val item = queue.poll(20)
                             if (item != null) {
-                                if (SystemClock.elapsedRealtime() - item.arrivedMs >= 200) {
-                                    dropped.incrementAndGet()
-                                    renderedBase += sink.renderedSamples()
-                                    sink.stopAndFlush(); decoder.reset(); started = false; startWait = 0
-                                    continue
-                                }
                                 if (item.advance.requiresReset) {
                                     renderedBase += sink.renderedSamples()
                                     sink.stopAndFlush(); decoder.reset(); sink.start()
@@ -193,7 +166,7 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
                                 lastRateUpdate = now
                             }
                             snapshot = PlaybackStats(buffer, sink.underruns().toLong().coerceAtLeast(0),
-                                dropped.get(), renderedBase + sink.renderedSamples(), muted, focus, route(sink.routeType()))
+                                queue.dropped, renderedBase + sink.renderedSamples(), muted, focus, route(sink.routeType()))
                         }
                     }
                 }

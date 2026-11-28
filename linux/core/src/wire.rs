@@ -11,7 +11,8 @@ fn get<'a>(o: &'a Object, k: &str) -> Result<&'a Value, Invalid> {
 
 fn keys(o: &Object, required: &[&str], optional: &[&str]) -> Result<(), Invalid> {
     if required.iter().any(|k| !o.contains_key(*k))
-        || o.keys().any(|k| !required.contains(&k.as_str()) && !optional.contains(&k.as_str()))
+        || o.keys()
+            .any(|k| !required.contains(&k.as_str()) && !optional.contains(&k.as_str()))
     {
         return Err(Invalid);
     }
@@ -47,7 +48,15 @@ fn epoch(o: &Object) -> Result<(), Invalid> {
     Ok(())
 }
 
-const CONFIG: &[&str] = &["stream", "codec", "rate", "channels", "bitrate", "frame_ms", "buffer_ms"];
+const CONFIG: &[&str] = &[
+    "stream",
+    "codec",
+    "rate",
+    "channels",
+    "bitrate",
+    "frame_ms",
+    "buffer_ms",
+];
 fn config(o: &Object) -> Result<(), Invalid> {
     number(o, "stream", 1, 1)?;
     one_of(o, "codec", &["opus"])?;
@@ -62,21 +71,74 @@ fn config(o: &Object) -> Result<(), Invalid> {
     Ok(())
 }
 
-const AUTH: &[&str] = &["user_denied", "approval_timeout", "unpaired", "revoked", "insecure_link", "busy", "onboarding_closed"];
-const SELECT: &[&str] = &["unsupported_codec", "unsupported_format", "invalid_config", "unavailable"];
+const AUTH: &[&str] = &[
+    "user_denied",
+    "approval_timeout",
+    "unpaired",
+    "revoked",
+    "insecure_link",
+    "busy",
+    "onboarding_closed",
+];
+const SELECT: &[&str] = &[
+    "unsupported_codec",
+    "unsupported_format",
+    "invalid_config",
+    "unavailable",
+];
 const START: &[&str] = &["invalid_epoch", "not_ready", "unavailable", "focus_lost"];
-const STOP: &[&str] = &["user_stop", "idle", "reconfigure", "focus_lost", "resync", "route_lost"];
-const CLOSE: &[&str] = &["user_disconnect", "authorization_denied", "protocol_error", "timeout", "transport_error", "unavailable", "revoked", "busy"];
-const ERROR: &[&str] = &["bad_frame", "bad_json", "bad_schema", "bad_state", "unsupported_version", "unauthorized", "invalid_epoch", "timeout", "codec_error", "audio_unavailable", "internal_error"];
+const STOP: &[&str] = &[
+    "user_stop",
+    "idle",
+    "reconfigure",
+    "focus_lost",
+    "resync",
+    "route_lost",
+];
+const CLOSE: &[&str] = &[
+    "user_disconnect",
+    "authorization_denied",
+    "protocol_error",
+    "timeout",
+    "transport_error",
+    "unavailable",
+    "revoked",
+    "busy",
+];
+const ERROR: &[&str] = &[
+    "bad_frame",
+    "bad_json",
+    "bad_schema",
+    "bad_state",
+    "unsupported_version",
+    "unauthorized",
+    "invalid_epoch",
+    "timeout",
+    "codec_error",
+    "audio_unavailable",
+    "internal_error",
+];
 const FOCUS: &[&str] = &["focused", "ducked", "lost_transient", "lost", "unavailable"];
-const ROUTE: &[&str] = &["speaker", "wired_headphones", "bluetooth", "earpiece", "usb", "other", "unknown"];
+const ROUTE: &[&str] = &[
+    "speaker",
+    "wired_headphones",
+    "bluetooth",
+    "earpiece",
+    "usb",
+    "other",
+    "unknown",
+];
 
 pub fn control(kind: u8, payload: &[u8]) -> Result<Value, Invalid> {
     let value = parse(payload, 4096)?;
     let o = value.object()?;
     match kind {
         1 => {
-            keys(o, &["role", "versions", "capabilities", "nonce", "name"], &[])?;
+            keys(
+                o,
+                &["role", "versions", "capabilities", "nonce", "name"],
+                &[],
+            )?;
             one_of(o, "role", &["host", "phone"])?;
             for (key, expected) in [("versions", "1.0"), ("capabilities", "speaker.opus")] {
                 if get(o, key)? != &Value::Array(vec![Value::String(expected.into())]) {
@@ -84,7 +146,10 @@ pub fn control(kind: u8, payload: &[u8]) -> Result<Value, Invalid> {
                 }
             }
             let nonce = get(o, "nonce")?.string()?;
-            if nonce.len() != 32 || !nonce.bytes().all(|b| b.is_ascii_hexdigit()) || get(o, "name")?.string()?.len() > 64 {
+            if nonce.len() != 32
+                || !nonce.bytes().all(|b| b.is_ascii_hexdigit())
+                || get(o, "name")?.string()?.len() > 64
+            {
                 return Err(Invalid);
             }
         }
@@ -117,13 +182,25 @@ pub fn control(kind: u8, payload: &[u8]) -> Result<Value, Invalid> {
         }
         6 => {
             let accepted = get(o, "accepted")?.boolean()?;
-            keys(o, &["stream", "epoch", "accepted"], if accepted { &[] } else { &["reason"] })?;
+            keys(
+                o,
+                &["stream", "epoch", "accepted"],
+                if accepted { &[] } else { &["reason"] },
+            )?;
             number(o, "stream", 1, 1)?;
             epoch(o)?;
             optional_enum(o, "reason", START)?;
         }
         8 | 9 => {
-            keys(o, if kind == 8 { &["stream", "epoch", "reason"] } else { &["stream", "epoch"] }, &[])?;
+            keys(
+                o,
+                if kind == 8 {
+                    &["stream", "epoch", "reason"]
+                } else {
+                    &["stream", "epoch"]
+                },
+                &[],
+            )?;
             number(o, "stream", 1, 1)?;
             epoch(o)?;
             if kind == 8 {
@@ -135,7 +212,21 @@ pub fn control(kind: u8, payload: &[u8]) -> Result<Value, Invalid> {
             number(o, "token", 0, u32::MAX as i64)?;
         }
         12 => {
-            keys(o, &["epoch", "buffered_ms", "underruns", "dropped_frames", "last_seq", "rendered_samples", "muted", "focus_state", "route"], &[])?;
+            keys(
+                o,
+                &[
+                    "epoch",
+                    "buffered_ms",
+                    "underruns",
+                    "dropped_frames",
+                    "last_seq",
+                    "rendered_samples",
+                    "muted",
+                    "focus_state",
+                    "route",
+                ],
+                &[],
+            )?;
             epoch(o)?;
             number(o, "buffered_ms", 0, 250)?;
             for k in ["underruns", "dropped_frames", "rendered_samples"] {
@@ -149,7 +240,15 @@ pub fn control(kind: u8, payload: &[u8]) -> Result<Value, Invalid> {
             one_of(o, "route", ROUTE)?;
         }
         13 | 14 => {
-            keys(o, if kind == 13 { &["epoch", "bitrate"] } else { &["epoch", "accepted", "bitrate"] }, &[])?;
+            keys(
+                o,
+                if kind == 13 {
+                    &["epoch", "bitrate"]
+                } else {
+                    &["epoch", "accepted", "bitrate"]
+                },
+                &[],
+            )?;
             epoch(o)?;
             number(o, "bitrate", 32000, 256000)?;
             if kind == 14 {

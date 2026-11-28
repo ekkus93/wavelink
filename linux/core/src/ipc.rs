@@ -1,6 +1,6 @@
 //! Versioned bounded newline-delimited JSON over a per-user Unix socket.
 //! Each connection serves one request; clients poll snapshots for now.
-use crate::json::{parse, quote, Invalid, Value};
+use crate::json::{parse, quote, Invalid};
 use crate::policy::{AudioConfig, Profile};
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
@@ -73,7 +73,8 @@ fn profile(name: &str) -> Result<Profile, Invalid> {
 pub fn decode(bytes: &[u8]) -> Result<Request, Invalid> {
     let value = parse(bytes, MAX_REQUEST)?;
     let o = value.object()?;
-    if o.keys().any(|k| !["version", "id", "command", "arg"].contains(&k.as_str()))
+    if o.keys()
+        .any(|k| !["version", "id", "command", "arg"].contains(&k.as_str()))
         || o.get("version").ok_or(Invalid)?.int()? != 1
     {
         return Err(Invalid);

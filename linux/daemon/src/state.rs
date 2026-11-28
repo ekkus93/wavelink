@@ -18,20 +18,30 @@ pub struct State {
 
 impl State {
     pub fn load() -> io::Result<Self> {
-        let root = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from)
+        let root = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-            .filter(|p| p.is_absolute()).ok_or(io::ErrorKind::NotFound)?;
+            .filter(|p| p.is_absolute())
+            .ok_or(io::ErrorKind::NotFound)?;
         fs::create_dir_all(&root)?;
         let dir = root.join("wavelink");
         crate::local::private_dir(&dir)?;
         let path = dir.join("preferences.json");
         let mut state = Self {
-            path, profile: "balanced".into(), config: Profile::Balanced.config(),
-            auto_route: false, reconnect: false, autostart: false,
+            path,
+            profile: "balanced".into(),
+            config: Profile::Balanced.config(),
+            auto_route: false,
+            reconnect: false,
+            autostart: false,
         };
         match fs::symlink_metadata(&state.path) {
             Ok(m) => {
-                if !m.is_file() || m.uid() != crate::local::uid() || m.mode() & 0o077 != 0 || m.len() > 4096 {
+                if !m.is_file()
+                    || m.uid() != crate::local::uid()
+                    || m.mode() & 0o077 != 0
+                    || m.len() > 4096
+                {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
                 let bytes = fs::read(&state.path)?;
@@ -59,7 +69,17 @@ impl State {
             frame_ms: u16::try_from(get("frame_ms")?.int()?).map_err(|_| Invalid)?,
             buffer_ms: u16::try_from(get("buffer_ms")?.int()?).map_err(|_| Invalid)?,
         };
-        if !config.valid() || !["economy", "balanced", "high", "low_latency", "automatic", "custom"].contains(&profile) {
+        if !config.valid()
+            || ![
+                "economy",
+                "balanced",
+                "high",
+                "low_latency",
+                "automatic",
+                "custom",
+            ]
+            .contains(&profile)
+        {
             return Err(Invalid);
         }
         let auto_route = get("auto_route")?.boolean()?;
@@ -80,8 +100,14 @@ impl State {
     }
 
     fn save(&self) -> io::Result<()> {
-        let tmp = self.path.with_extension(format!("tmp-{}", std::process::id()));
-        let mut f = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+        let tmp = self
+            .path
+            .with_extension(format!("tmp-{}", std::process::id()));
+        let mut f = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)?;
         let result = (|| {
             f.write_all(self.preferences().as_bytes())?;
             f.sync_all()?;
@@ -102,10 +128,14 @@ impl State {
         let id = req.id;
         let before = self.preferences();
         match req.command {
-            Command::Status | Command::Diagnostics => return (reply(id, true, &self.snapshot()), false),
+            Command::Status | Command::Diagnostics => {
+                return (reply(id, true, &self.snapshot()), false)
+            }
             Command::Shutdown => return (reply(id, true, "null"), true),
             Command::Disconnect => return (reply(id, true, &self.snapshot()), false),
-            Command::Unavailable(_) | Command::SetAutostart(_) => return (error(id, "backend_unavailable"), false),
+            Command::Unavailable(_) | Command::SetAutostart(_) => {
+                return (error(id, "backend_unavailable"), false)
+            }
             Command::SetAutoRoute(v) => self.auto_route = v,
             Command::SetReconnect(v) => self.reconnect = v,
             Command::SetCustom(c) => {
@@ -119,7 +149,8 @@ impl State {
                     Profile::High => "high",
                     Profile::LowLatency => "low_latency",
                     Profile::Automatic => "automatic",
-                }.into();
+                }
+                .into();
                 self.config = p.config();
             }
         }

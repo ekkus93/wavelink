@@ -22,7 +22,13 @@ struct Cred {
 
 extern "C" {
     fn geteuid() -> c_uint;
-    fn getsockopt(fd: c_int, level: c_int, name: c_int, value: *mut c_void, len: *mut c_uint) -> c_int;
+    fn getsockopt(
+        fd: c_int,
+        level: c_int,
+        name: c_int,
+        value: *mut c_void,
+        len: *mut c_uint,
+    ) -> c_int;
     fn flock(fd: c_int, operation: c_int) -> c_int;
 }
 
@@ -32,12 +38,21 @@ pub fn uid() -> u32 {
 }
 
 pub fn verify_peer(stream: &UnixStream) -> io::Result<()> {
-    let mut cred = Cred { pid: 0, uid: 0, gid: 0 };
+    let mut cred = Cred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
     let mut len = std::mem::size_of::<Cred>() as c_uint;
     // SAFETY: live fd, initialized writable credential buffer and length.
     let rc = unsafe {
-        getsockopt(stream.as_raw_fd(), SOL_SOCKET, SO_PEERCRED,
-            (&mut cred as *mut Cred).cast(), &mut len)
+        getsockopt(
+            stream.as_raw_fd(),
+            SOL_SOCKET,
+            SO_PEERCRED,
+            (&mut cred as *mut Cred).cast(),
+            &mut len,
+        )
     };
     if rc < 0 {
         return Err(io::Error::last_os_error());
@@ -77,8 +92,14 @@ impl Endpoint {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         private_dir(dir)?;
-        let lock = OpenOptions::new().read(true).write(true).create(true).truncate(false)
-            .mode(0o600).custom_flags(O_NOFOLLOW).open(dir.join("daemon.lock"))?;
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(O_NOFOLLOW)
+            .open(dir.join("daemon.lock"))?;
         let m = lock.metadata()?;
         if !m.is_file() || m.uid() != uid() || m.mode() & 0o077 != 0 {
             return Err(io::ErrorKind::PermissionDenied.into());
@@ -98,7 +119,11 @@ impl Endpoint {
             let _ = fs::remove_file(&path);
             return Err(e);
         }
-        Ok(Self { listener, path, _lock: lock })
+        Ok(Self {
+            listener,
+            path,
+            _lock: lock,
+        })
     }
 }
 

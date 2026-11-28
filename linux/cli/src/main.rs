@@ -6,15 +6,45 @@ use wavelink_core::json::{parse, quote};
 
 fn run(args: &[String]) -> Result<bool, Box<dyn std::error::Error>> {
     let (command, arg) = match args {
-        [cmd] if ["status", "diagnostics", "disconnect", "shutdown", "scan", "list", "test_sound"].contains(&cmd.as_str()) => (cmd.as_str(), None),
-        [cmd, value] if ["profile", "connect", "pair", "authorize", "forget", "route"].contains(&cmd.as_str()) => (cmd.as_str(), Some(quote(value))),
-        [cmd, value] if ["auto_route", "reconnect", "autostart", "mute"].contains(&cmd.as_str()) && ["true", "false"].contains(&value.as_str()) => (cmd.as_str(), Some(value.clone())),
-        [cmd, value] if cmd == "volume" && value.parse::<u8>().is_ok_and(|n| n <= 100) => (cmd.as_str(), Some(value.clone())),
+        [cmd]
+            if [
+                "status",
+                "diagnostics",
+                "disconnect",
+                "shutdown",
+                "scan",
+                "list",
+                "test_sound",
+            ]
+            .contains(&cmd.as_str()) =>
+        {
+            (cmd.as_str(), None)
+        }
+        [cmd, value]
+            if ["profile", "connect", "pair", "authorize", "forget", "route"]
+                .contains(&cmd.as_str()) =>
+        {
+            (cmd.as_str(), Some(quote(value)))
+        }
+        [cmd, value]
+            if ["auto_route", "reconnect", "autostart", "mute"].contains(&cmd.as_str())
+                && ["true", "false"].contains(&value.as_str()) =>
+        {
+            (cmd.as_str(), Some(value.clone()))
+        }
+        [cmd, value] if cmd == "volume" && value.parse::<u8>().is_ok_and(|n| n <= 100) => {
+            (cmd.as_str(), Some(value.clone()))
+        }
         [cmd, bitrate, frame, buffer] if cmd == "custom" => {
             let b: u16 = bitrate.parse()?;
             let f: u16 = frame.parse()?;
             let q: u16 = buffer.parse()?;
-            ("custom", Some(format!("{{\"bitrate_kbps\":{b},\"frame_ms\":{f},\"buffer_ms\":{q}}}")))
+            (
+                "custom",
+                Some(format!(
+                    "{{\"bitrate_kbps\":{b},\"frame_ms\":{f},\"buffer_ms\":{q}}}"
+                )),
+            )
         }
         _ => return Err("invalid command; use --help".into()),
     };
@@ -23,14 +53,27 @@ fn run(args: &[String]) -> Result<bool, Box<dyn std::error::Error>> {
     socket.set_write_timeout(Some(Duration::from_secs(3)))?;
     write_line(&mut socket, &request(1, command, arg.as_deref()))?;
     let bytes = read_line(&mut socket, MAX_REPLY)?;
-    let response = parse(&bytes, MAX_REPLY).map_err(|_| io::ErrorKind::InvalidData)?;
-    let o = response.object().map_err(|_| io::ErrorKind::InvalidData)?;
+    let response = parse(&bytes, MAX_REPLY).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
+    let o = response.object().map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
     let invalid = || io::Error::from(io::ErrorKind::InvalidData);
-    if o.get("id").ok_or_else(invalid)?.int().map_err(|_| invalid())? != 1
-        || o.get("version").ok_or_else(invalid)?.int().map_err(|_| invalid())? != 1 {
+    if o.get("id")
+        .ok_or_else(invalid)?
+        .int()
+        .map_err(|_| invalid())?
+        != 1
+        || o.get("version")
+            .ok_or_else(invalid)?
+            .int()
+            .map_err(|_| invalid())?
+            != 1
+    {
         return Err(invalid().into());
     }
-    let ok = o.get("ok").ok_or_else(invalid)?.boolean().map_err(|_| invalid())?;
+    let ok = o
+        .get("ok")
+        .ok_or_else(invalid)?
+        .boolean()
+        .map_err(|_| invalid())?;
     println!("{}", std::str::from_utf8(&bytes)?);
     Ok(ok)
 }

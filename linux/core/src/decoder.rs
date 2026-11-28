@@ -33,11 +33,7 @@ impl Default for Decoder {
 impl Decoder {
     /// Consume arbitrary fragments. Emit one borrowed frame at a time, without
     /// growing an output queue or allocating from a peer-supplied length.
-    pub fn feed(
-        &mut self,
-        mut bytes: &[u8],
-        mut emit: impl FnMut(Frame<'_>),
-    ) -> Result<(), Error> {
+    pub fn feed(&mut self, mut bytes: &[u8], mut emit: impl FnMut(Frame<'_>)) -> Result<(), Error> {
         if let Some(error) = self.failed {
             return Err(error);
         }

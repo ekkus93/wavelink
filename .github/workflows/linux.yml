@@ -41,3 +41,13 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libpipewire-0.3-dev pipewire pipewire-bin wireplumber dbus
       - run: make -C linux/spikes/pipewire
       - run: dbus-run-session -- bash linux/spikes/pipewire/check.sh
+  desktop-web:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: linux/desktop
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: node --version && npm --version
+      - run: npm install --no-audit --no-fund
+      - run: npm run build

@@ -53,8 +53,11 @@ fn run(args: &[String]) -> Result<bool, Box<dyn std::error::Error>> {
     socket.set_write_timeout(Some(Duration::from_secs(3)))?;
     write_line(&mut socket, &request(1, command, arg.as_deref()))?;
     let bytes = read_line(&mut socket, MAX_REPLY)?;
-    let response = parse(&bytes, MAX_REPLY).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
-    let o = response.object().map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
+    let response =
+        parse(&bytes, MAX_REPLY).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
+    let o = response
+        .object()
+        .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
     let invalid = || io::Error::from(io::ErrorKind::InvalidData);
     if o.get("id")
         .ok_or_else(invalid)?

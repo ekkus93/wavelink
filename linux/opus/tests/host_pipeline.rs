@@ -79,14 +79,9 @@ fn synthetic_pcm_to_fragmented_opus_peer_and_fresh_epoch() {
             assert_eq!(assembled, pcm);
             let (e, seq, ts) = session.next_audio(now).unwrap();
             let length = encoder.encode(&assembled, &mut packet).unwrap();
-            let encoded = wavelink_core::audio_queue::Packet::new(
-                e,
-                seq,
-                ts,
-                now,
-                &packet[..length],
-            )
-            .unwrap();
+            let encoded =
+                wavelink_core::audio_queue::Packet::new(e, seq, ts, now, &packet[..length])
+                    .unwrap();
             queue.push(encoded, now).unwrap();
             let next = queue.pop(now).unwrap();
             assert_eq!(next.epoch(), epoch);

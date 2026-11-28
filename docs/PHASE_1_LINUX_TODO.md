@@ -85,3 +85,11 @@ Hardware blocked: no access to actual Linux Bluetooth adapter/Android phone. Con
 - Agent 2 agrees with Agent 3's proposed bit/s semantic freeze; Android mismatch remains unresolved pending agreement. See docs/linux/INTEGRATION_CONTRACT.md. PipeWire feasibility test added; production graph adapter not yet implemented.
 
 - `d79fc74b8f8e0ad30cdb3f8623f6f7405f49db69` [CI 46196796420](https://github.com/ekkus93/wavelink/actions/runs/46196796420) passed all checks, including a real isolated PipeWire Audio/Sink and exact synthetic stereo PCM capture of 9600 frames. L04.2 stays open for production adapter and conversion. See docs/linux/PIPEWIRE_FEASIBILITY.md.
+
+- `ee0fb3ce6df479c774cdf38f1c00fada88a1b4ae` [CI 46197002727](https://github.com/ekkus93/wavelink/actions/runs/46197002727): 24 Rust tests passed (19 core, one shared framing corpus, three actual Opus, one combined simulated pipeline); clippy/build passed. Overall workflow failed rustfmt only; corrected exact diff. All production integration parent items remain open. Combined test uses native libopus and internal typed events, not actual Android, wire JSON handshake or PipeWire stream-to-worker linkage.
+
+## Resume sequence
+
+1. Confirm Agent 3 protocol freeze and pinned enum/bitrate contract; implement strict schema parser and control sequencing, keepalive, generation/retry logic and adversarial tests. Do not send candidate payloads to real peers before agreement.
+2. Promote PipeWire and Bluetooth spikes into long-lived Rust daemon adapters; enforce bond/identity proof and fail closed. Wire PCM ring to encoder, queue, writer; graph format/route/restart tests and isolated real codec pipeline.
+3. Implement secure IPC, daemon/CLI, XDG persistence and user service. Then Tauri/React/MUI desktop with pinned local assets, packaging, cross-distro CI and screenshots. All are still open; no runtime-ready product or physical validation claim.

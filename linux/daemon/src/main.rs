@@ -7,13 +7,12 @@ mod state;
 use std::io;
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
-use wavelink_core::ipc::{decode, error, read_line, write_line, MAX_REQUEST};
+use wavelink_core::ipc::{decode, error, read_socket_line, write_line, MAX_REQUEST};
 
 fn serve(stream: &mut UnixStream, state: &mut state::State) -> io::Result<bool> {
     local::verify_peer(stream)?;
-    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
     stream.set_write_timeout(Some(Duration::from_secs(2)))?;
-    let bytes = read_line(stream, MAX_REQUEST)?;
+    let bytes = read_socket_line(stream, MAX_REQUEST, Duration::from_secs(2))?;
     let (reply, shutdown) = match decode(&bytes) {
         Ok(req) => state.handle(req),
         Err(_) => (error(0, "invalid_request"), false),

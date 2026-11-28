@@ -268,7 +268,7 @@ fn worker<T: Read + Write>(
                     continue;
                 }
                 publish(&tx, ResultUpdate::phase("connecting", None));
-                match connector(&peer).and_then(|v| Session::new(peer, v, config, now)) {
+                match connector(&peer).and_then(|v| Session::new(peer, v, config, clock.elapsed().as_millis() as u64)) {
                     Ok(s) => session = Some(s),
                     Err(e) => publish(&tx, ResultUpdate::phase("disconnected", Some(e))),
                 }
@@ -341,6 +341,66 @@ fn worker<T: Read + Write>(
 mod tests {
     use super::*;
     use wavelink_core::policy::Profile;
+
+    #[test]
+    fn worker_requires_explicit_matching_approval_before_select() {
+        use std::os::unix::net::UnixStream;
+        use wavelink_core::framing::{Header, HEADER_LEN};
+
+        let p = Peer::parse("11:22:33:44:55:66/AA:BB:CC:DD:EE:FF").unwrap();
+        let (host, mut phone) = UnixStream::pair().unwrap();
+        host.set_nonblocking(true).unwrap();
+        phone.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let slot = std::cell::RefCell::new(Some(host));
+        let (tx, rx) = mpsc::sync_channel(8);
+        let (updates, results) = mpsc::sync_channel(8);
+        let join = std::thread::spawn(move || {
+            worker(rx, updates, |_| slot.borrow_mut().take().map(Verified).ok_or("test_closed"));
+        });
+        tx.send(Action::Connect(p.clone(), Profile::Balanced.config())).unwrap();
+
+        fn receive(phone: &mut UnixStream) -> (Header, String) {
+            let mut raw = [0u8; HEADER_LEN];
+            phone.read_exact(&mut raw).unwrap();
+            let header = Header::decode(&raw).unwrap();
+            let mut payload = vec![0; header.payload_len as usize];
+            phone.read_exact(&mut payload).unwrap();
+            (header, String::from_utf8(payload).unwrap())
+        }
+
+        fn send(phone: &mut UnixStream, kind: u8, seq: u32, text: &str) {
+            let h = Header { kind, seq, stream: 0, timestamp: 0, payload_len: text.len() as u32 };
+            phone.write_all(&h.encode().unwrap()).unwrap();
+            phone.write_all(text.as_bytes()).unwrap();
+        }
+
+        assert_eq!(receive(&mut phone).0.kind, 1);
+        send(&mut phone, 1, 0, r#"{"role":"phone","versions":["1.0"],"capabilities":["speaker.opus"],"nonce":"0123456789abcdef0123456789abcdef","name":"test"}"#);
+        send(&mut phone, 2, 1, r#"{"status":"approved"}"#);
+        loop {
+            let update = results.recv_timeout(Duration::from_secs(2)).unwrap();
+            if update.phase == "authorizing" {
+                break;
+            }
+        }
+        tx.send(Action::Authorize(p)).unwrap();
+        let (h, text) = receive(&mut phone);
+        assert_eq!(h.kind, 2);
+        assert!(text.contains("approved"));
+        let (h, text) = receive(&mut phone);
+        assert_eq!(h.kind, 3);
+        assert!(text.contains("128000"));
+        // Do not acknowledge SELECT; disconnect must tear down socket.
+        tx.send(Action::Disconnect).unwrap();
+        loop {
+            if results.recv_timeout(Duration::from_secs(2)).unwrap().phase == "disconnected" {
+                break;
+            }
+        }
+        assert_eq!(phone.read(&mut [0]).unwrap(), 0);
+        drop(tx);
+        join.join().unwrap();
+    }
 
     #[test]
     fn physical_connector_fails_closed() {

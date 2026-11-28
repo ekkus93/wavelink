@@ -5,6 +5,8 @@ use crate::json::{parse, quote, Invalid};
 use crate::policy::{AudioConfig, Profile};
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
+use std::os::unix::net::UnixStream;
+use std::time::{Duration, Instant};
 
 pub const MAX_REQUEST: usize = 4096;
 pub const MAX_REPLY: usize = 16384;
@@ -29,6 +31,42 @@ pub fn read_line(io: &mut impl Read, limit: usize) -> io::Result<Vec<u8>> {
             return Err(io::ErrorKind::InvalidData.into());
         }
         bytes.push(b[0]);
+    }
+}
+
+/// A total per-request deadline, not a timeout refreshed by every byte.
+/// Prevents a slow same-user client from occupying the single IPC owner.
+pub fn read_socket_line(
+    stream: &mut UnixStream,
+    limit: usize,
+    timeout: Duration,
+) -> io::Result<Vec<u8>> {
+    let deadline = Instant::now() + timeout;
+    let mut bytes = Vec::new();
+    let mut chunk = [0; 512];
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        stream.set_read_timeout(Some(remaining))?;
+        let n = match stream.read(&mut chunk) {
+            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if let Some(end) = chunk[..n].iter().position(|b| *b == b'\n') {
+            if bytes.len() + end > limit || end + 1 != n {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            bytes.extend_from_slice(&chunk[..end]);
+            return Ok(bytes);
+        }
+        if bytes.len() + n > limit {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        bytes.extend_from_slice(&chunk[..n]);
     }
 }
 
@@ -165,6 +203,25 @@ pub fn error(id: u32, code: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn total_read_deadline() {
+        let (mut client, mut server) = UnixStream::pair().unwrap();
+        let sender = std::thread::spawn(move || {
+            for _ in 0..20 {
+                if client.write_all(b"x").is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let start = Instant::now();
+        let err = read_socket_line(&mut server, 4096, Duration::from_millis(100)).unwrap_err();
+        assert!(matches!(err.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock));
+        assert!(start.elapsed() < Duration::from_millis(350));
+        drop(server);
+        sender.join().unwrap();
+    }
 
     #[test]
     fn commands_and_bounds() {

@@ -1,7 +1,7 @@
 use std::io;
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
-use wavelink_core::ipc::{read_line, request, socket_path, write_line, MAX_REPLY};
+use wavelink_core::ipc::{read_socket_line, request, socket_path, write_line, MAX_REPLY};
 use wavelink_core::json::{parse, quote};
 
 fn run(args: &[String]) -> Result<bool, Box<dyn std::error::Error>> {
@@ -57,10 +57,9 @@ fn run(args: &[String]) -> Result<bool, Box<dyn std::error::Error>> {
         _ => return Err("invalid command; use --help".into()),
     };
     let mut socket = UnixStream::connect(socket_path()?)?;
-    socket.set_read_timeout(Some(Duration::from_secs(3)))?;
     socket.set_write_timeout(Some(Duration::from_secs(3)))?;
     write_line(&mut socket, &request(1, command, arg.as_deref()))?;
-    let bytes = read_line(&mut socket, MAX_REPLY)?;
+    let bytes = read_socket_line(&mut socket, MAX_REPLY, Duration::from_secs(3))?;
     let response =
         parse(&bytes, MAX_REPLY).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
     let o = response

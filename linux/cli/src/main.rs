@@ -21,7 +21,7 @@ fn run(args: &[String]) -> Result<bool, Box<dyn std::error::Error>> {
             (cmd.as_str(), None)
         }
         [cmd, value]
-            if ["profile", "connect", "pair", "authorize", "forget", "route"]
+            if ["profile", "connect", "pair", "authorize", "forget", "route", "scan"]
                 .contains(&cmd.as_str()) =>
         {
             (cmd.as_str(), Some(quote(value)))
@@ -85,7 +85,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("--version") => println!("wavelinkctl {}", env!("CARGO_PKG_VERSION")),
-        Some("--help") | None => println!("Usage: wavelinkctl status|diagnostics|disconnect|shutdown|profile NAME|custom KBPS FRAME_MS BUFFER_MS|auto_route BOOL|reconnect BOOL|autostart BOOL|scan|list|pair ID|authorize ID|connect ID|forget ID|route ID|mute BOOL|volume PERCENT|test_sound\nOutput: versioned JSON. Unattached backend commands return backend_unavailable."),
+        Some("--help") | None => println!("Usage: wavelinkctl status|diagnostics|disconnect|shutdown|profile NAME|custom KBPS FRAME_MS BUFFER_MS|auto_route BOOL|reconnect BOOL|autostart BOOL|scan [ADAPTER_MAC]|list|pair ADAPTER_MAC/PHONE_MAC|authorize ID|connect ID|forget ID|route ID|mute BOOL|volume PERCENT|test_sound\nOutput: versioned JSON. Device commands queue work; status reports operation outcome. Physical connection remains security-gated."),
         _ => match run(&args) {
             Ok(true) => {}
             Ok(false) => std::process::exit(3),

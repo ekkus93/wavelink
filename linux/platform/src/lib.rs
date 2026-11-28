@@ -190,7 +190,11 @@ pub fn adapters() -> Result<Vec<Adapter>, i32> {
     let mut out = Vec::new();
     // SAFETY: callback completes before this call returns.
     let result = unsafe { wl_adapters(adapter, (&mut out as *mut Vec<Adapter>).cast()) };
-    if result < 0 { Err(result) } else { Ok(out) }
+    if result < 0 {
+        Err(result)
+    } else {
+        Ok(out)
+    }
 }
 
 /// Blocking bounded discovery lease; call on a worker.
@@ -198,7 +202,11 @@ pub fn scan(local: &wavelink_core::identity::Address, duration_ms: u32) -> Resul
     let local = CString::new(local.as_str()).map_err(|_| -2)?;
     // SAFETY: C string remains valid for entire call.
     let result = unsafe { wl_scan(local.as_ptr(), duration_ms) };
-    if result < 0 { Err(result) } else { Ok(()) }
+    if result < 0 {
+        Err(result)
+    } else {
+        Ok(())
+    }
 }
 
 /// Explicit OS pairing only, not evidence of MITM-protected first use.
@@ -207,5 +215,9 @@ pub fn pair(peer: &wavelink_core::identity::Peer) -> Result<(), i32> {
     let remote = CString::new(peer.phone.as_str()).map_err(|_| -2)?;
     // SAFETY: both C strings remain valid for entire call.
     let result = unsafe { wl_pair(local.as_ptr(), remote.as_ptr()) };
-    if result < 0 { Err(result) } else { Ok(()) }
+    if result < 0 {
+        Err(result)
+    } else {
+        Ok(())
+    }
 }

@@ -124,11 +124,11 @@ impl State {
         result
     }
 
-    fn snapshot(&self) -> String {
+    fn snapshot(&self, include_devices: bool) -> String {
         format!("{{\"state\":{},\"backend_ready\":false,\"sink_available\":{},\"phone\":null,\"rtt_ms\":{},\"level\":null,\"volume\":null,\"muted\":null,\"preferences\":{},\"devices\":{},\"notice\":{}}}",
             quote(self.backend.phase), self.backend.sink,
             self.backend.rtt.map_or("null".into(), |n| n.to_string()),
-            self.preferences(), self.backend.devices,
+            self.preferences(), if include_devices { &self.backend.devices } else { "[]" },
             quote(self.backend.error.unwrap_or("Physical link security and shared contract validation pending")))
     }
 
@@ -144,9 +144,8 @@ impl State {
         self.backend.refresh();
         let before = self.preferences();
         match req.command {
-            Command::Status | Command::Diagnostics => {
-                return (reply(id, true, &self.snapshot()), false)
-            }
+            Command::Status => return (reply(id, true, &self.snapshot(true)), false),
+            Command::Diagnostics => return (reply(id, true, &self.snapshot(false)), false),
             Command::Shutdown => return (reply(id, true, "null"), true),
             Command::List => {
                 return (reply(id, true, &self.backend.devices), false);
@@ -157,9 +156,11 @@ impl State {
             Command::Authorize(peer) => return self.submit(id, Action::Authorize(peer)),
             Command::Forget(peer) => return self.submit(id, Action::Forget(peer)),
             Command::Disconnect => return self.submit(id, Action::Disconnect),
-            Command::Mute(_) | Command::Volume(_) | Command::TestSound | Command::Route(_) | Command::SetAutostart(_) => {
-                return (error(id, "backend_unavailable"), false)
-            }
+            Command::Mute(_)
+            | Command::Volume(_)
+            | Command::TestSound
+            | Command::Route(_)
+            | Command::SetAutostart(_) => return (error(id, "backend_unavailable"), false),
             Command::SetAutoRoute(v) => self.auto_route = v,
             Command::SetReconnect(v) => self.reconnect = v,
             Command::SetCustom(c) => {
@@ -182,6 +183,6 @@ impl State {
             let _ = self.restore(before.as_bytes());
             return (error(id, "preferences_write_failed"), false);
         }
-        (reply(id, true, &self.snapshot()), false)
+        (reply(id, true, &self.snapshot(true)), false)
     }
 }

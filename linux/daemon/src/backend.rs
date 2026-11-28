@@ -118,7 +118,12 @@ struct Session<T> {
 }
 
 impl<T: Read + Write> Session<T> {
-    fn new(peer: Peer, verified: Verified<T>, config: AudioConfig, now: u64) -> Result<Self, &'static str> {
+    fn new(
+        peer: Peer,
+        verified: Verified<T>,
+        config: AudioConfig,
+        now: u64,
+    ) -> Result<Self, &'static str> {
         let nonce = nonce().map_err(|_| "entropy_unavailable")?;
         let engine = Engine::new(verified.0, true, "WaveLink Linux", &nonce, now)
             .map_err(|_| "protocol_error")?;
@@ -136,7 +141,9 @@ impl<T: Read + Write> Session<T> {
         if peer != &self.peer || self.approved || self.live.state() != State::Authorizing {
             return Err("approval_not_pending");
         }
-        self.live.authorize(true, now).map_err(|_| "authorization_failed")?;
+        self.live
+            .authorize(true, now)
+            .map_err(|_| "authorization_failed")?;
         self.approved = true;
         Ok(())
     }
@@ -153,7 +160,9 @@ impl<T: Read + Write> Session<T> {
                         if matches!(focus, Some("lost" | "lost_transient" | "unavailable"))
                             && self.live.state() == State::Streaming
                         {
-                            self.live.stop("focus_lost", now).map_err(|_| "stop_failed")?;
+                            self.live
+                                .stop("focus_lost", now)
+                                .map_err(|_| "stop_failed")?;
                         }
                     }
                 }
@@ -162,7 +171,9 @@ impl<T: Read + Write> Session<T> {
         }
         if self.live.state() == State::Ready && self.approved {
             if !self.selected {
-                self.live.select(self.config, now).map_err(|_| "select_failed")?;
+                self.live
+                    .select(self.config, now)
+                    .map_err(|_| "select_failed")?;
                 self.selected = true;
             } else if !self.starting {
                 self.live.start(now).map_err(|_| "start_failed")?;
@@ -200,7 +211,12 @@ fn inventory() -> Result<String, &'static str> {
         let Ok(peer) = Peer::parse(&format!("{}/{}", a.address, d.address)) else {
             continue;
         };
-        let name: String = d.alias.chars().filter(|c| !c.is_control()).take(64).collect();
+        let name: String = d
+            .alias
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(64)
+            .collect();
         records.push(format!(
             "{{\"id\":{},\"name\":{},\"suffix\":{},\"paired\":{},\"bonded\":{},\"adapter_powered\":{}}}",
             quote(&peer.id()), quote(&name), quote(peer.phone.suffix()), d.paired, d.bonded, a.powered
@@ -214,7 +230,9 @@ fn scan(adapter: Option<Address>) -> Result<(), &'static str> {
     let powered: Vec<_> = adapters.iter().filter(|a| a.powered).collect();
     let address = match adapter {
         Some(a) => a,
-        None if powered.len() == 1 => Address::parse(&powered[0].address).map_err(|_| "invalid_adapter")?,
+        None if powered.len() == 1 => {
+            Address::parse(&powered[0].address).map_err(|_| "invalid_adapter")?
+        }
         None => return Err("select_powered_adapter"),
     };
     wavelink_platform::scan(&address, 5000).map_err(|_| "scan_failed")
@@ -235,7 +253,11 @@ fn worker<T: Read + Write>(
     let mut last_publish = 0;
     loop {
         let now = clock.elapsed().as_millis() as u64;
-        match rx.recv_timeout(Duration::from_millis(if session.is_some() { 2 } else { 100 })) {
+        match rx.recv_timeout(Duration::from_millis(if session.is_some() {
+            2
+        } else {
+            100
+        })) {
             Ok(Action::Disconnect) => {
                 session = None;
                 publish(&tx, ResultUpdate::phase("disconnected", None));
@@ -258,7 +280,10 @@ fn worker<T: Read + Write>(
                         publish(&tx, ResultUpdate::phase("disconnected", Some(e)));
                     }
                 } else {
-                    publish(&tx, ResultUpdate::phase("disconnected", Some("approval_not_pending")));
+                    publish(
+                        &tx,
+                        ResultUpdate::phase("disconnected", Some("approval_not_pending")),
+                    );
                 }
             }
             Ok(Action::Forget(peer)) => {
@@ -320,13 +345,23 @@ mod tests {
     #[test]
     fn physical_connector_fails_closed() {
         let p = Peer::parse("11:22:33:44:55:66/AA:BB:CC:DD:EE:FF").unwrap();
-        assert!(matches!(open_verified(&p), Err("security_validation_required")));
+        assert!(matches!(
+            open_verified(&p),
+            Err("security_validation_required")
+        ));
         let (tx, rx) = mpsc::sync_channel(8);
         let (updates, results) = mpsc::sync_channel(8);
         let join = std::thread::spawn(move || worker(rx, updates, open_verified));
-        tx.send(Action::Connect(p, Profile::Balanced.config())).unwrap();
-        assert_eq!(results.recv_timeout(Duration::from_secs(1)).unwrap().phase, "connecting");
-        assert_eq!(results.recv_timeout(Duration::from_secs(1)).unwrap().error, Some("security_validation_required"));
+        tx.send(Action::Connect(p, Profile::Balanced.config()))
+            .unwrap();
+        assert_eq!(
+            results.recv_timeout(Duration::from_secs(1)).unwrap().phase,
+            "connecting"
+        );
+        assert_eq!(
+            results.recv_timeout(Duration::from_secs(1)).unwrap().error,
+            Some("security_validation_required")
+        );
         drop(tx);
         join.join().unwrap();
     }

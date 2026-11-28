@@ -4,10 +4,13 @@ export interface Preferences {
   version: 1; profile: string; bitrate_kbps: number; frame_ms: number; buffer_ms: number;
   auto_route: boolean; reconnect: boolean; autostart: boolean;
 }
+export interface Device {
+  id: string; name: string; suffix: string; paired: boolean; bonded: boolean; adapter_powered: boolean;
+}
 export interface Snapshot {
   state: string; backend_ready: boolean; sink_available: boolean; phone: string | null;
   rtt_ms: number | null; level: number | null; volume: number | null; muted: boolean | null;
-  preferences: Preferences; notice: string;
+  preferences: Preferences; notice: string; devices: Device[];
 }
 export type Command = "status" | "diagnostics" | "profile" | "custom" | "auto_route" | "reconnect" |
   "autostart" | "scan" | "list" | "pair" | "authorize" | "connect" | "disconnect" | "forget" |

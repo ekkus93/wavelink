@@ -34,6 +34,7 @@ class PhoneWireSession(
     private var awaitingPong: Long? = null
     private var pingSentAt = 0L
     private var lastSequence: Long? = null
+    private var reportedState: ReceiverState? = null
     val state: ReceiverState get() = session.state
 
     fun begin(name: String, nonce: String) {
@@ -46,7 +47,7 @@ class PhoneWireSession(
         lastPing = now
         lastStats = now
         emit(MessageType.HELLO, """{"role":"phone","versions":["1.0"],"capabilities":["speaker.opus"],"nonce":${quote(nonce)},"name":${quote(name)}}""")
-        onState(state)
+        reportState()
     }
 
     fun onFrame(frame: Frame) {
@@ -141,7 +142,7 @@ class PhoneWireSession(
         }
         lastRx = clockMs()
         if (state == ReceiverState.CLOSED) engine.flush()
-        onState(state)
+        reportState()
     }
 
     /** Local decision must come from independent verified-peer policy, never from HELLO. */
@@ -150,7 +151,14 @@ class PhoneWireSession(
         session.verifiedLocalDecision(approved)
         if (approved) emit(MessageType.AUTH_STATUS, """{"status":"approved"}""")
         else emit(MessageType.AUTH_STATUS, """{"status":"denied","reason":${quote(denialReason)}}""")
-        onState(state)
+        reportState(force = true)
+    }
+
+    private fun reportState(force: Boolean = false) {
+        if (force || state != reportedState) {
+            reportedState = state
+            onState(state)
+        }
     }
 
     fun tick() {
@@ -199,7 +207,7 @@ class PhoneWireSession(
     override fun close() {
         if (state != ReceiverState.CLOSED) session.close()
         engine.flush()
-        onState(state)
+        reportState()
     }
 
     companion object {

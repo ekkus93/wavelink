@@ -59,7 +59,7 @@ class WaveLinkService : Service() {
                             if (generation == token && host != null) applyStatus(status)
                         } },
                         onStats = { stats, level -> main.post {
-                            if (generation == token && host != null) {
+                            if (generation == token && host != null && BridgeRuntime.state.host.stage == "streaming") {
                                 BridgeRuntime.update(BridgeRuntime.state.copy(stats=stats,level=level))
                             }
                         } }, initialVolume=volume, initialMuted=muted).also { it.start() }

@@ -61,6 +61,9 @@ class PlaybackWorker(context: Context) : SpeakerEngine {
         val r = current ?: return PlaybackStats(muted = muted)
         return r.snapshot.copy(muted = muted)
     }
+    fun cancelNow() {
+        current?.let { it.stopping.set(true); it.queue.clear(); it.thread.interrupt() }
+    }
     override fun flush() {
         val r = current ?: return
         r.stopping.set(true)

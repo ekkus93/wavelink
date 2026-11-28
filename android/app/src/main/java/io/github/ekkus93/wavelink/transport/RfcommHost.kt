@@ -185,6 +185,7 @@ internal class RfcommHost(
     override fun close() {
         if (!stopped.compareAndSet(false,true)) return
         pending.set(0); decision.set(false)
+        engine.cancelNow()
         synchronized(lock) {
             closeQuietly(connection)
             closeQuietly(socket)

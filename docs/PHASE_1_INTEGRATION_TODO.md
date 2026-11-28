@@ -38,7 +38,7 @@ Reference playout/congestion partial I01.3/I02.1/I02.2: 67fcb512a5779294420a696e
 - [x] Actual candidate Rust schema and Kotlin receiver negative tests: 7c857e45d6925a7c7af68a05b9d089ad026997a8, https://github.com/ekkus93/wavelink/actions/runs/46198716910 success.
 - [x] Offline audit utility logic tests (I04.3 partial): 37f9814088830b7c1ce06ce1ff53e49a150e9a2d, https://github.com/ekkus93/wavelink/actions/runs/46198853755 success. Actual packages remain open.
 - [x] Supplemental design roles/generation static checks (I03.1 partial): ac4bf52a806894e12952df925f00f2d28a94c88a, https://github.com/ekkus93/wavelink/actions/runs/46199041933 success (51 reference tests).
-- [ ] Actual Engine/PhoneConnection worker integration: 55a3501b9df0f4ff393289719a830f1a2ac4ce0e, https://github.com/ekkus93/wavelink/actions/runs/46199276946 pending at handoff draft; test-only synthetic authorization and packet-counting engine.
+- [x] Actual Engine/PhoneConnection worker integration: 55a3501b9df0f4ff393289719a830f1a2ac4ce0e, https://github.com/ekkus93/wavelink/actions/runs/46199276946 success. 24 native Opus packets, 12 per profile, receiver synthetic sample counts 11520/5760, STOP acknowledgements and expected EOF cleanup. Actual platform audio playback and physical security remain open.
 - [ ] Remaining real platform wiring, secure first-use proof, actual codec playback, package and visual/hardware acceptance.
 
 Owner has indicated Claude Code will have access to a real phone and PC. Handoff: docs/integration/CLAUDE_CODE_HANDOFF.md. Do not mark parent acceptance complete based on partial reference evidence.

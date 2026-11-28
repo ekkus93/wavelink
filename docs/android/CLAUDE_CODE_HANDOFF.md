@@ -107,3 +107,32 @@ Verified successful Android exact-SHA CI during this follow-up:
 Agent 3 integration 8d714cc8f6064b3d44236dd2fc5976a285d256d6 passed run https://github.com/ekkus93/wavelink/actions/runs/46200513840 against Android bf00a27a9798dd3b6892ea441548060feb1bf964 and Linux 477229234d98c43f0460126f014945f916a751d2: actual Linux isolated PipeWire graph/Opus engine sent native encoded packets to Android StdioReceiver. That receiver counted packets (no actual decode there); independent native tap verified channel separation. The separate Android emulator test proves Android native decoding and AudioTrack plumbing. These are complementary evidence, not a single physical end-to-end test. Refresh exact branch revisions before combined testing.
 
 Remaining substantive production work: owner-approved contract freeze and independently authenticated first-use onboarding; registry wiring/UI; actual Linux-to-Android hardware validation; complete focus/route suspension and resume; device tuning; UI fonts/accessibility and release packaging. No merge into master, no Phase 2 and no physical tests performed.
+
+## Final Agent 1 core-code checkpoint
+
+The owner requested a final hardware-independent pass and then Claude Code hardware integration/polish. New substantive files:
+
+- security/AndroidIdentity.kt: non-exportable AndroidKeyStore P-256 identity, persistent alias and certificate, rejects unreadable identity rather than silently replacing it.
+- security/PeerCertificates.kt: SHA-256 SPKI fingerprint and strict already-enrolled certificate trust manager; validates self-signature, validity and P-256 curve.
+- security/PeerTrustPolicy.kt: explicit enrollment and trusted reconnect eligibility, key-change refusal and live-bond/registry-health checks.
+- security/PinnedTlsEngine.kt: candidate TLS 1.3 SSLEngine setup with pinned peer and required client authentication. Not a complete TLS transport; no handshake pump or RFCOMM wiring, no shared authentication contract frozen. See IDENTITY_PROPOSAL.md and TLS_ENGINE.md.
+- security/PeerRegistryRuntime.kt and ui/TrustedDevices.kt: serialized off-main-thread private-store ownership, distinct verified-device list, rename and explicit confirmed forget controls. Debug approval never adds a record. Future production service must share this registry owner and end active authenticated session immediately on revocation.
+- audio/FocusGate.kt and PlaybackWorker.kt: interrupted epoch is irrevocably invalidated, incoming packets are discarded during transient loss, old queue and AudioTrack are flushed, and STATS exposes suspension. A new host STOP/START epoch can request focus; if focus returns while the old epoch remains active, close/reconnect rather than replay old PCM. Permanent loss is terminal. Real OS focus and route/call behavior still require validation.
+- Tests: AndroidIdentityTest (actual Keystore signing/key persistence and pin mismatch), PeerTrustPolicyTest, FocusGateTest, TrustedDevicesTest, PinnedTlsEngineTest (configuration only, not a real handshake).
+
+Verified before this checkpoint:
+- 19616285ee14caf29557d4f20c3a5982960722c7: https://github.com/ekkus93/wavelink/actions/runs/46201674199 — success, including earlier stereo, Activity recreation and AtomicFile tests.
+- 9d891eba675aca357b5ae82e1c1d932e4541a8c1: https://github.com/ekkus93/wavelink/actions/runs/46202054236 — success including actual Android Keystore instrumentation.
+- f2a5c3bf8e146af21d69a6dcbac3bd540bf76b39: https://github.com/ekkus93/wavelink/actions/runs/46202160411 — new focus logic; exact final conclusion to verify.
+- a8a95ea1990089906327f883aa5f4faef6207d62: https://github.com/ekkus93/wavelink/actions/runs/46202253379 — trusted-device UI; exact final conclusion to verify.
+- 5cecf4791db0965dd2737b76ea448a7889e37bf6: https://github.com/ekkus93/wavelink/actions/runs/46202358858 — candidate TLS factory; exact final conclusion to verify.
+
+### Stop here and prioritize hardware integration
+
+1. Refresh exact branch heads and CI, verify debug APK and Linux binary, and integrate the current three-agent branches with owner approval. No merge performed here.
+2. First run the existing debug-only, per-session-approved secure RFCOMM audio path on a trusted isolated PC and phone, follow H01–H04; check actual Android 35-target foreground playback behavior, SDP and bond/pairing properties. No release or public-space use yet.
+3. Agree on a shared authentication contract with Agent 2/3 and owner. Candidate recommendation: TLS 1.3 mutual authentication over RFCOMM with independently authenticated initial pin exchange, not custom crypto. Implement and test both transport adapters, verified identity binding, enrollment consent, live bond reconciliation and active-session revocation. Reuse registry and policy, but do not pass peer-claimed pin/boolean as proof. Only then enable persistent trusted reconnect/production. The existing radio bench intentionally cannot access production authorization.
+4. Validate focus recovery and fresh epoch behavior with the real Linux host (host must respect suspension or reconnect); test calls, routes, screen-off notification, cancellation, acoustic latency, battery, real clock drift. Tune measured parameters.
+5. Polish UI and bundle licensed Manrope/Inter/JetBrains Mono and Material Symbols Rounded. Ralph Bridge text-only writes cannot directly commit binary fonts; use the local checkout in Claude Code. Phone does not yet send profile selection commands: host owns v1 negotiated settings, do not add ineffective controls. Agree on protocol change if phone should request profile updates. Finish accessibility, screenshots, signing/dependency locks, and release acceptance as needed.
+
+The TODO intentionally leaves multi-part and hardware-dependent items open, even where most code is written. This is a core-code handoff, not a complete production release. No Phase 2 work and no master merge.

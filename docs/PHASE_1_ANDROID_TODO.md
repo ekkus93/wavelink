@@ -71,3 +71,6 @@ Branch: ralph/wavelink-android. Baseline: 4e5d598a7dbf233ff8776a23506822678e6e67
 
 ## Evidence and dependencies
 Record exact SHA, CI run URL and artifact/test result per completed item. Hardware stays open until real evidence. Agent 3 owns canonical protocol fixtures and tokens; use local provisional fixtures until pinned canonical versions are available. Read coordination document periodically. Keep independent software work moving if hardware or other agents are blocked. See docs/android/CLAUDE_CODE_HANDOFF.md for the implemented receiver path, exact-head evidence, remaining risks and practical device bring-up sequence. Keep incomplete multi-part tasks unchecked even where substantial code exists.
+
+## Final core-code handoff
+See docs/android/CLAUDE_CODE_HANDOFF.md (Final Agent 1 core-code checkpoint), IDENTITY_PROPOSAL.md, TLS_ENGINE.md, FOCUS_RECOVERY.md and TRUSTED_DEVICE_UI.md for the final pass. The remaining production authentication transport, service revocation integration, hardware validation and polish are deliberately not marked done. Owner intends Claude Code to finish on a physical phone and PC.

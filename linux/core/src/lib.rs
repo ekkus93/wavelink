@@ -4,6 +4,7 @@
 pub mod audio_queue;
 pub mod decoder;
 pub mod framing;
+pub mod host_wire;
 pub mod ipc;
 pub mod json;
 pub mod pcm_ring;

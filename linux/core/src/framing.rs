@@ -102,8 +102,8 @@ mod tests {
     #[test]
     fn golden_header() {
         let expected = [
-            87, 86, 76, 75, 1, 0, 7, 0, 0, 0, 4, 251, 0, 0, 0, 1, 1, 2, 3, 4, 0, 0, 0, 0,
-            0, 0, 3, 192, 0, 0, 0, 0,
+            87, 86, 76, 75, 1, 0, 7, 0, 0, 0, 4, 251, 0, 0, 0, 1, 1, 2, 3, 4, 0, 0, 0, 0, 0, 0, 3,
+            192, 0, 0, 0, 0,
         ];
         assert_eq!(audio().encode(), Ok(expected));
         assert_eq!(Header::decode(&expected), Ok(audio()));

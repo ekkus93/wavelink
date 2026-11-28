@@ -20,8 +20,7 @@ import java.io.IOException
 import java.security.SecureRandom
 import java.net.ProtocolException
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicReference
+import io.github.ekkus93.wavelink.security.ApprovalGate
 
 data class HostStatus(
     val active: Boolean,
@@ -50,8 +49,7 @@ internal class RfcommHost(
     private val lock = Any()
     private val stopped = AtomicBoolean(false)
     private val random = SecureRandom()
-    private val pending = AtomicLong(0)
-    private val decision = AtomicReference<Boolean?>(null)
+    private val approval = ApprovalGate()
     private val engine = PlaybackWorker(app).apply { volume = initialVolume; muted = initialMuted }
     private var listener: BluetoothServerSocket? = null
     private var socket: BluetoothSocket? = null
@@ -62,7 +60,7 @@ internal class RfcommHost(
     fun setVolume(value: Float) { engine.volume = value }
     fun setMuted(value: Boolean) { engine.muted = value }
     fun approve(id: Long, approved: Boolean) {
-        if (id > 0 && pending.compareAndSet(id, 0)) decision.set(approved)
+        if (id > 0 && !stopped.get()) approval.decide(id, approved)
     }
 
     private fun hasPermission() = app.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
@@ -109,7 +107,7 @@ internal class RfcommHost(
                         else -> "Transport closed or playback failed"
                     })
                 } finally {
-                    pending.set(0); decision.set(null)
+                    approval.clear()
                     synchronized(lock) { connection = null; socket = null }
                     closeQuietly(incoming)
                     onStats(null, 0f)
@@ -146,7 +144,7 @@ internal class RfcommHost(
         val conn = PhoneConnection(transport, engine,
             onHost = {
                 announced = true
-                pending.set(id)
+                approval.open(id)
                 onStatus(HostStatus(true,"approval","Confirm this computer for this test session",name,suffix,id))
             },
             onState = { state ->
@@ -159,7 +157,7 @@ internal class RfcommHost(
                     ReceiverState.STOPPING, ReceiverState.STOP_ACK_PENDING -> "stopping"
                     ReceiverState.CLOSED -> "listening"
                 }
-                if (state != ReceiverState.AUTHORIZING || !announced || pending.get() == 0L) {
+                if (state != ReceiverState.AUTHORIZING || !announced || approval.pending() == null) {
                     val msg = when (stage) {
                         "connecting" -> "Negotiating WaveLink"
                         "approval" -> "Waiting for computer approval"
@@ -172,7 +170,7 @@ internal class RfcommHost(
                     onStatus(HostStatus(true,stage,msg,name,suffix))
                 }
             },
-            localDecision = { decision.getAndSet(null) },
+            localDecision = { approval.consume() },
             stillAllowed = {
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastBondCheck >= 1000 || lastBondCheck == 0L) {
@@ -196,7 +194,7 @@ internal class RfcommHost(
 
     override fun close() {
         if (!stopped.compareAndSet(false,true)) return
-        pending.set(0); decision.set(false)
+        approval.clear()
         engine.cancelNow()
         synchronized(lock) {
             closeQuietly(connection)

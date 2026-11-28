@@ -1,0 +1,5 @@
+# Candidate session reference
+
+Executable candidate schema in protocol/candidate.py follows PROTOCOL_FREEZE_PROPOSAL.md; it is not a normative amendment. protocol/session.py models both endpoint roles with independent state. tests/test_session.py drives a two-endpoint lifecycle through fragmented ordered bytes and exercises strict fields, synthetic link security and consent, negotiation, epoch and sequence guards, keepalive, bitrate acknowledgement, focus and retry cancellation.
+
+Run python3 -m unittest discover -s tests -v. No real radio, OS pairing, AudioTrack, PipeWire, application integration or PCM flush proof is implied. Synthetic security booleans must never be substituted for platform evidence. STOP invalidates model work synchronously; production must implement actual asynchronous sink flush barrier. Reference retry jitter and denied-start epoch consumption are conservative local policies, not new wire requirements. Remaining concurrency (simultaneous control messages, timeout interactions, disconnect during partial write) needs production-level tests.

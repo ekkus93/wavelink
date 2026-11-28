@@ -29,3 +29,16 @@ Candidate framing partial I01.1/I04.2: exact integration 3dab5a116bb6cd8a22185ce
 Reference audio partial I02.2: b30fa6c604db70d8c5d1b66cb4ee07214560439b, run https://github.com/ekkus93/wavelink/actions/runs/46196487025 success (14 reference tests plus pinned actual platform framing). Two-second Balanced/Low-latency synthetic stereo reference runs passed duration, correlation, RMS and ordered fragmentation; see docs/validation/REFERENCE_AUDIO_2026-11-28.md. Actual platform codec/PCM, drift, epoch isolation and E2E remain open.
 
 Reference playout/congestion partial I01.3/I02.1/I02.2: 67fcb512a5779294420a696e7ef34db4ed312a0a (22 reference tests, https://github.com/ekkus93/wavelink/actions/runs/46197015131) and d48f1f59c206e17aaa589bd843e57074551cfad4 (27 reference tests, https://github.com/ekkus93/wavelink/actions/runs/46197108759) passed. See docs/validation/REFERENCE_PLAYOUT_2026-11-28.md for six virtual hours of clock extremes, bounded queues, local stale epoch rejection and stall/order/cancel tests. Real resampling, PCM PLC, CPU/RSS, full handshake/timeouts, platform adapters and hardware remain open. Updated candidate pins, not yet verified at this commit.
+
+## Core software handoff checkpoint
+
+- [x] Candidate reference schema all message types, 24 positive/14 negative vectors (I01.1 partial): 62baa172c2dbc87c51edfa491edc15bc73f7685e, https://github.com/ekkus93/wavelink/actions/runs/46198265152 success. Owner-approved normative freeze remains open.
+- [x] Reference paired lifecycle/security, STOP barrier and deadlines (I01.2/I01.3/I02.1 partial): 1750fe2912e48721e465180dd198dc880598c7a9, https://github.com/ekkus93/wavelink/actions/runs/46198535776 success. Full platform fuzz and physical security not implied.
+- [x] Actual host state/native Opus -> actual receiver dispatcher, 22 exact packets, two epochs and gaps (I04.2 partial): 4d00ea4f68fb3ff890982fe57a4f63b69c0c0c59, https://github.com/ekkus93/wavelink/actions/runs/46198439965 success.
+- [x] Actual candidate Rust schema and Kotlin receiver negative tests: 7c857e45d6925a7c7af68a05b9d089ad026997a8, https://github.com/ekkus93/wavelink/actions/runs/46198716910 success.
+- [x] Offline audit utility logic tests (I04.3 partial): 37f9814088830b7c1ce06ce1ff53e49a150e9a2d, https://github.com/ekkus93/wavelink/actions/runs/46198853755 success. Actual packages remain open.
+- [x] Supplemental design roles/generation static checks (I03.1 partial): ac4bf52a806894e12952df925f00f2d28a94c88a, https://github.com/ekkus93/wavelink/actions/runs/46199041933 success (51 reference tests).
+- [ ] Actual Engine/PhoneConnection worker integration: 55a3501b9df0f4ff393289719a830f1a2ac4ce0e, https://github.com/ekkus93/wavelink/actions/runs/46199276946 pending at handoff draft; test-only synthetic authorization and packet-counting engine.
+- [ ] Remaining real platform wiring, secure first-use proof, actual codec playback, package and visual/hardware acceptance.
+
+Owner has indicated Claude Code will have access to a real phone and PC. Handoff: docs/integration/CLAUDE_CODE_HANDOFF.md. Do not mark parent acceptance complete based on partial reference evidence.

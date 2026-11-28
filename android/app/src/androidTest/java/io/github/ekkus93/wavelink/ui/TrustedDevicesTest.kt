@@ -3,6 +3,9 @@ package io.github.ekkus93.wavelink.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import io.github.ekkus93.wavelink.security.*
@@ -25,7 +28,7 @@ class TrustedDevicesTest {
         }
         compose.onNodeWithText("Desktop").assertExists()
         compose.onNodeWithText("Rename").performClick()
-        compose.onNodeWithText("Desktop").performTextReplacement("Work PC")
+        compose.onNode(hasSetTextAction() and hasText("Desktop")).performTextReplacement("Work PC")
         compose.onNodeWithText("Save").performClick()
         compose.runOnIdle { assertEquals("Work PC",renamed) }
         compose.onNodeWithText("Forget").performClick()

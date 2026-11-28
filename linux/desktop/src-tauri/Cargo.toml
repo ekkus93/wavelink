@@ -9,5 +9,5 @@ edition = "2021"
 tauri-build = { version = "=2.2.0", features = [] }
 
 [dependencies]
-tauri = { version = "=2.5.1", features = [] }
+tauri = { version = "=2.5.1", features = ["tray-icon"] }
 wavelink-core = { path = "../../core" }

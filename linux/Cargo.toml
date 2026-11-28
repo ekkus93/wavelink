@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core", "daemon", "cli"]
+members = ["core", "daemon", "cli", "opus"]
 
 [workspace.package]
 version = "0.1.0"

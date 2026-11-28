@@ -7,6 +7,10 @@ name = "wavelink-core"
 version = "0.1.0"
 
 [[package]]
+name = "wavelink-opus"
+version = "0.1.0"
+
+[[package]]
 name = "wavelinkctl"
 version = "0.1.0"
 dependencies = [

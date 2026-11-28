@@ -3,16 +3,16 @@
 //! have been validated. The session loop is compiled, not a fake success.
 use std::fs::File;
 use std::io::{Read, Write};
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wavelink_core::adaptive::{Adaptive, Sample};
 use wavelink_core::host_wire::Event;
 use wavelink_core::identity::{Address, Peer};
 use wavelink_core::json::quote;
 use wavelink_core::policy::AudioConfig;
-use wavelink_core::session::State;
 use wavelink_core::recovery::{Attempt, Phase, Recovery};
+use wavelink_core::session::State;
 use wavelink_engine::Engine;
 use wavelink_platform::audio_worker::{Command as AudioCommand, Worker as AudioWorker};
 use wavelink_platform::live::{Error as LiveError, LiveSession};
@@ -258,14 +258,31 @@ impl<T: Read + Write> Session<T> {
                             self.live
                                 .stop("focus_lost", now)
                                 .map_err(|_| "stop_failed")?;
-                        } else if self.automatic && !self.bitrate_pending && self.live.state() == State::Streaming {
-                            let number = |k: &str| o.get(k).and_then(|v| v.int().ok()).and_then(|n| u64::try_from(n).ok());
-                            if let (Some(current), Some(underruns), Some(buffer)) = (self.live.config(), number("underruns"), number("buffered_ms")) {
+                        } else if self.automatic
+                            && !self.bitrate_pending
+                            && self.live.state() == State::Streaming
+                        {
+                            let number = |k: &str| {
+                                o.get(k)
+                                    .and_then(|v| v.int().ok())
+                                    .and_then(|n| u64::try_from(n).ok())
+                            };
+                            if let (Some(current), Some(underruns), Some(buffer)) = (
+                                self.live.config(),
+                                number("underruns"),
+                                number("buffered_ms"),
+                            ) {
                                 if current == self.config {
-                                    if let Some(next) = self.adapt.observe(current, Sample {
-                                        now_ms: now, sender_age_ms: self.live.queue_age_ms(now), sender_drops: self.live.counters().dropped_frames,
-                                        underruns, receiver_buffer_ms: buffer,
-                                    }) {
+                                    if let Some(next) = self.adapt.observe(
+                                        current,
+                                        Sample {
+                                            now_ms: now,
+                                            sender_age_ms: self.live.queue_age_ms(now),
+                                            sender_drops: self.live.counters().dropped_frames,
+                                            underruns,
+                                            receiver_buffer_ms: buffer,
+                                        },
+                                    ) {
                                         self.config = next;
                                     }
                                 }
@@ -278,13 +295,19 @@ impl<T: Read + Write> Session<T> {
         }
         if self.live.state() == State::Streaming && !self.bitrate_pending && !self.suspended {
             let current = self.live.config().ok_or("config_unavailable")?;
-            if current.frame_ms != self.config.frame_ms || current.buffer_ms != self.config.buffer_ms {
+            if current.frame_ms != self.config.frame_ms
+                || current.buffer_ms != self.config.buffer_ms
+            {
                 // The old epoch must stop and ACK before fresh SELECT/START.
                 self.auto_route = false; // do not reclaim after manual routing
                 self.audio = None;
-                self.live.stop("reconfigure", now).map_err(|_| "stop_failed")?;
+                self.live
+                    .stop("reconfigure", now)
+                    .map_err(|_| "stop_failed")?;
             } else if current.bitrate_kbps != self.config.bitrate_kbps {
-                self.live.bitrate(self.config.bitrate_kbps, now).map_err(|_| "bitrate_failed")?;
+                self.live
+                    .bitrate(self.config.bitrate_kbps, now)
+                    .map_err(|_| "bitrate_failed")?;
                 self.bitrate_pending = true;
             }
         }
@@ -314,7 +337,11 @@ impl<T: Read + Write> Session<T> {
         if sink && self.audio.is_none() {
             self.audio = Some(AudioWorker::start(self.auto_route));
         }
-        let audio = self.audio.as_ref().map(AudioWorker::snapshot).unwrap_or_default();
+        let audio = self
+            .audio
+            .as_ref()
+            .map(AudioWorker::snapshot)
+            .unwrap_or_default();
         Ok(ResultUpdate {
             devices: None,
             phase,
@@ -396,7 +423,10 @@ fn launch<T: Send + 'static>(
 
 fn entropy() -> u32 {
     let mut bytes = [0u8; 4];
-    if File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes)).is_ok() {
+    if File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut bytes))
+        .is_ok()
+    {
         u32::from_ne_bytes(bytes)
     } else {
         0
@@ -419,11 +449,13 @@ fn worker<T: Read + Write + Send + 'static>(
     let mut last_publish = 0;
     loop {
         let now = clock.elapsed().as_millis() as u64;
-        match rx.recv_timeout(Duration::from_millis(if session.is_some() || pending.is_some() {
-            2
-        } else {
-            50
-        })) {
+        match rx.recv_timeout(Duration::from_millis(
+            if session.is_some() || pending.is_some() {
+                2
+            } else {
+                50
+            },
+        )) {
             Ok(Action::Disconnect) => {
                 recovery.cancel();
                 session = None;
@@ -445,7 +477,12 @@ fn worker<T: Read + Write + Send + 'static>(
                 }
                 previously_streamed = false;
                 let a = recovery.begin(reconnect, now);
-                target = Some(Target { peer: peer.clone(), config, auto_route, automatic });
+                target = Some(Target {
+                    peer: peer.clone(),
+                    config,
+                    auto_route,
+                    automatic,
+                });
                 attempt = Some(a);
                 pending = Some(launch(Arc::clone(&connector), peer, a));
                 publish(&tx, ResultUpdate::phase("connecting", None));
@@ -472,7 +509,10 @@ fn worker<T: Read + Write + Send + 'static>(
                         publish(&tx, update);
                     }
                 } else if !matches!(command, AudioCommand::AutoRoute(_)) {
-                    publish(&tx, ResultUpdate::phase("disconnected", Some("audio_not_ready")));
+                    publish(
+                        &tx,
+                        ResultUpdate::phase("disconnected", Some("audio_not_ready")),
+                    );
                 }
             }
             Ok(Action::Authorize(peer)) => {
@@ -484,7 +524,10 @@ fn worker<T: Read + Write + Send + 'static>(
                         publish(&tx, ResultUpdate::phase("disconnected", Some(e)));
                     }
                 } else {
-                    publish(&tx, ResultUpdate::phase("disconnected", Some("approval_not_pending")));
+                    publish(
+                        &tx,
+                        ResultUpdate::phase("disconnected", Some("approval_not_pending")),
+                    );
                 }
             }
             Ok(Action::Forget(peer)) => {
@@ -523,20 +566,33 @@ fn worker<T: Read + Write + Send + 'static>(
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
         let now = clock.elapsed().as_millis() as u64;
-        let completion = pending.as_ref().and_then(|(a, result)| match result.try_recv() {
-            Ok(v) => Some((*a, v)),
-            Err(mpsc::TryRecvError::Disconnected) => Some((*a, Err("connector_failed"))),
-            Err(mpsc::TryRecvError::Empty) => None,
-        });
+        let completion = pending
+            .as_ref()
+            .and_then(|(a, result)| match result.try_recv() {
+                Ok(v) => Some((*a, v)),
+                Err(mpsc::TryRecvError::Disconnected) => Some((*a, Err("connector_failed"))),
+                Err(mpsc::TryRecvError::Empty) => None,
+            });
         if let Some((a, result)) = completion {
             pending = None;
             if recovery.current(a) {
                 if let Some(t) = &target {
-                    match result.and_then(|v| Session::new(t.peer.clone(), v, t.config, t.auto_route, t.automatic, now)) {
+                    match result.and_then(|v| {
+                        Session::new(t.peer.clone(), v, t.config, t.auto_route, t.automatic, now)
+                    }) {
                         Ok(s) => session = Some(s),
                         Err(e) => {
-                            recovery.fail(a, previously_streamed && e == "transport_unavailable", now, entropy());
-                            let phase = if recovery.phase() == Phase::RetryWait { "retry_wait" } else { "disconnected" };
+                            recovery.fail(
+                                a,
+                                previously_streamed && e == "transport_unavailable",
+                                now,
+                                entropy(),
+                            );
+                            let phase = if recovery.phase() == Phase::RetryWait {
+                                "retry_wait"
+                            } else {
+                                "disconnected"
+                            };
                             publish(&tx, ResultUpdate::phase(phase, Some(e)));
                         }
                     }
@@ -560,9 +616,19 @@ fn worker<T: Read + Write + Send + 'static>(
                 Err(e) => {
                     session = None;
                     if let Some(a) = attempt {
-                        recovery.fail(a, previously_streamed && matches!(e, "transport_lost" | "audio_interrupted"), now, entropy());
+                        recovery.fail(
+                            a,
+                            previously_streamed
+                                && matches!(e, "transport_lost" | "audio_interrupted"),
+                            now,
+                            entropy(),
+                        );
                     }
-                    let phase = if recovery.phase() == Phase::RetryWait { "retry_wait" } else { "disconnected" };
+                    let phase = if recovery.phase() == Phase::RetryWait {
+                        "retry_wait"
+                    } else {
+                        "disconnected"
+                    };
                     publish(&tx, ResultUpdate::phase(phase, Some(e)));
                 }
             }
@@ -604,11 +670,21 @@ mod tests {
         let (updates, results) = mpsc::sync_channel(8);
         let join = std::thread::spawn(move || {
             worker(rx, updates, move |_| {
-                slot.lock().unwrap().take().map(Verified).ok_or("test_closed")
+                slot.lock()
+                    .unwrap()
+                    .take()
+                    .map(Verified)
+                    .ok_or("test_closed")
             });
         });
-        tx.send(Action::Connect(p.clone(), Profile::Balanced.config(), false, false, false))
-            .unwrap();
+        tx.send(Action::Connect(
+            p.clone(),
+            Profile::Balanced.config(),
+            false,
+            false,
+            false,
+        ))
+        .unwrap();
 
         fn receive(phone: &mut UnixStream) -> (Header, String) {
             let mut raw = [0u8; HEADER_LEN];
@@ -671,7 +747,9 @@ mod tests {
         let peer = Peer::parse("11:22:33:44:55:66/AA:BB:CC:DD:EE:FF").unwrap();
         let (host, mut phone) = UnixStream::pair().unwrap();
         host.set_nonblocking(true).unwrap();
-        phone.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        phone
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
         let slot = std::sync::Mutex::new(Some(host));
         let (release_tx, release_rx) = mpsc::sync_channel(1);
         let release_rx = std::sync::Mutex::new(release_rx);
@@ -679,14 +757,35 @@ mod tests {
         let (updates, results) = mpsc::sync_channel(8);
         let join = std::thread::spawn(move || {
             worker(rx, updates, move |_| {
-                release_rx.lock().unwrap().recv().map_err(|_| "test_closed")?;
-                slot.lock().unwrap().take().map(Verified).ok_or("test_closed")
+                release_rx
+                    .lock()
+                    .unwrap()
+                    .recv()
+                    .map_err(|_| "test_closed")?;
+                slot.lock()
+                    .unwrap()
+                    .take()
+                    .map(Verified)
+                    .ok_or("test_closed")
             });
         });
-        tx.send(Action::Connect(peer, Profile::Balanced.config(), false, true, false)).unwrap();
-        assert_eq!(results.recv_timeout(Duration::from_secs(1)).unwrap().phase, "connecting");
+        tx.send(Action::Connect(
+            peer,
+            Profile::Balanced.config(),
+            false,
+            true,
+            false,
+        ))
+        .unwrap();
+        assert_eq!(
+            results.recv_timeout(Duration::from_secs(1)).unwrap().phase,
+            "connecting"
+        );
         tx.send(Action::Disconnect).unwrap();
-        assert_eq!(results.recv_timeout(Duration::from_secs(1)).unwrap().phase, "disconnected");
+        assert_eq!(
+            results.recv_timeout(Duration::from_secs(1)).unwrap().phase,
+            "disconnected"
+        );
         release_tx.send(()).unwrap();
         // EOF, not a HELLO from a superseded connection generation.
         assert_eq!(phone.read(&mut [0]).unwrap(), 0);
@@ -704,8 +803,14 @@ mod tests {
         let (tx, rx) = mpsc::sync_channel(8);
         let (updates, results) = mpsc::sync_channel(8);
         let join = std::thread::spawn(move || worker(rx, updates, open_verified));
-        tx.send(Action::Connect(p, Profile::Balanced.config(), false, false, false))
-            .unwrap();
+        tx.send(Action::Connect(
+            p,
+            Profile::Balanced.config(),
+            false,
+            false,
+            false,
+        ))
+        .unwrap();
         assert_eq!(
             results.recv_timeout(Duration::from_secs(1)).unwrap().phase,
             "connecting"

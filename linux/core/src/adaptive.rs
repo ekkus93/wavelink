@@ -21,7 +21,10 @@ pub struct Adaptive {
 
 impl Adaptive {
     pub fn reset(&mut self, now: u64) {
-        *self = Self { cooldown_until: now.saturating_add(5000), ..Self::default() };
+        *self = Self {
+            cooldown_until: now.saturating_add(5000),
+            ..Self::default()
+        };
     }
 
     pub fn observe(&mut self, current: AudioConfig, sample: Sample) -> Option<AudioConfig> {
@@ -89,8 +92,16 @@ mod tests {
         let mut a = Adaptive::default();
         let mut c = Profile::Automatic.config();
         for i in 0..20 {
-            if let Some(next) = a.observe(c, Sample { now_ms: i*1000, sender_age_ms: 95,
-                sender_drops: i, underruns: 0, receiver_buffer_ms: 90 }) {
+            if let Some(next) = a.observe(
+                c,
+                Sample {
+                    now_ms: i * 1000,
+                    sender_age_ms: 95,
+                    sender_drops: i,
+                    underruns: 0,
+                    receiver_buffer_ms: 90,
+                },
+            ) {
                 assert!(i >= 2);
                 assert!(next.bitrate_kbps >= 64);
                 assert_eq!(next.buffer_ms, c.buffer_ms);
@@ -99,8 +110,16 @@ mod tests {
         }
         assert_eq!(c.bitrate_kbps, 64);
         for i in 20..120 {
-            if let Some(next) = a.observe(c, Sample { now_ms: i*1000, sender_age_ms: 0,
-                sender_drops: 19, underruns: 0, receiver_buffer_ms: 60 }) {
+            if let Some(next) = a.observe(
+                c,
+                Sample {
+                    now_ms: i * 1000,
+                    sender_age_ms: 0,
+                    sender_drops: 19,
+                    underruns: 0,
+                    receiver_buffer_ms: 60,
+                },
+            ) {
                 c = next;
             }
         }
@@ -112,8 +131,13 @@ mod tests {
     fn starvation_adjusts_buffer_and_epoch_reset_discards_counters() {
         let mut a = Adaptive::default();
         let c = Profile::Automatic.config();
-        let sample = |now, underruns| Sample { now_ms: now, sender_age_ms: 20, sender_drops: 0,
-            underruns, receiver_buffer_ms: 10 };
+        let sample = |now, underruns| Sample {
+            now_ms: now,
+            sender_age_ms: 20,
+            sender_drops: 0,
+            underruns,
+            receiver_buffer_ms: 10,
+        };
         assert_eq!(a.observe(c, sample(0, 0)), None);
         assert_eq!(a.observe(c, sample(1000, 1)), None);
         let next = a.observe(c, sample(2000, 2)).unwrap();

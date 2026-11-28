@@ -82,7 +82,9 @@ impl AudioQueue {
     }
 
     pub fn oldest_age_ms(&self, now_ms: u64) -> u64 {
-        self.packets.front().map_or(0, |p| now_ms.saturating_sub(p.captured_ms))
+        self.packets
+            .front()
+            .map_or(0, |p| now_ms.saturating_sub(p.captured_ms))
     }
 
     pub fn dropped(&self) -> u64 {

@@ -1,6 +1,5 @@
 //! Persist only non-secret preferences; backend status is deliberately honest.
 use crate::backend::{Action, Backend};
-use wavelink_platform::audio_worker::Command as AudioCommand;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -8,6 +7,7 @@ use std::path::PathBuf;
 use wavelink_core::ipc::{error, reply, Command, Request};
 use wavelink_core::json::{parse, quote};
 use wavelink_core::policy::{AudioConfig, Profile};
+use wavelink_platform::audio_worker::Command as AudioCommand;
 
 pub struct State {
     path: PathBuf,
@@ -163,7 +163,18 @@ impl State {
             }
             Command::Scan(adapter) => return self.submit(id, Action::Scan(adapter)),
             Command::Pair(peer) => return self.submit(id, Action::Pair(peer)),
-            Command::Connect(peer) => return self.submit(id, Action::Connect(peer, self.config, self.auto_route, self.reconnect, self.profile == "automatic")),
+            Command::Connect(peer) => {
+                return self.submit(
+                    id,
+                    Action::Connect(
+                        peer,
+                        self.config,
+                        self.auto_route,
+                        self.reconnect,
+                        self.profile == "automatic",
+                    ),
+                )
+            }
             Command::Authorize(peer) => return self.submit(id, Action::Authorize(peer)),
             Command::Forget(peer) => {
                 if self.peer_store.forget(&peer).is_err() {
@@ -208,13 +219,17 @@ impl State {
             return (error(id, "preferences_write_failed"), false);
         }
         if prior_config != self.config || prior_automatic != (self.profile == "automatic") {
-            let _ = self.backend.send(Action::Configure(self.config, self.profile == "automatic"));
+            let _ = self
+                .backend
+                .send(Action::Configure(self.config, self.profile == "automatic"));
         }
         if prior_reconnect != self.reconnect {
             let _ = self.backend.send(Action::Reconnect(self.reconnect));
         }
         if prior_route != self.auto_route {
-            let _ = self.backend.send(Action::Audio(AudioCommand::AutoRoute(self.auto_route)));
+            let _ = self
+                .backend
+                .send(Action::Audio(AudioCommand::AutoRoute(self.auto_route)));
         }
         (reply(id, true, &self.snapshot(true)), false)
     }

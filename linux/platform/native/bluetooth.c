@@ -241,3 +241,141 @@ int wl_devices(wl_device_cb cb, void *user) {
     g_variant_unref(reply);
     return (int)count;
 }
+
+/* Resolve requested adapter/device against fresh BlueZ properties. Never
+ * pass an arbitrary user-supplied object path to D-Bus. */
+static GVariant *objects(GDBusConnection *bus) {
+    GVariant *reply = g_dbus_connection_call_sync(bus, "org.bluez", "/",
+        "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", NULL,
+        G_VARIANT_TYPE("(a{oa{sa{sv}}})"), G_DBUS_CALL_FLAGS_NONE, 3000, NULL, NULL);
+    if (!reply) return NULL;
+    GVariant *result = g_variant_get_child_value(reply, 0);
+    g_variant_unref(reply);
+    return result;
+}
+
+static char *find_path(GVariant *all, const char *interface, const char *address,
+                       const char *adapter) {
+    GVariantIter iter;
+    const char *path;
+    GVariant *interfaces;
+    char *result = NULL;
+    g_variant_iter_init(&iter, all);
+    while (g_variant_iter_next(&iter, "{&o@a{sa{sv}}}", &path, &interfaces)) {
+        GVariant *p = g_variant_lookup_value(interfaces, interface, G_VARIANT_TYPE("a{sv}"));
+        if (p) {
+            const char *a = NULL, *parent = NULL;
+            gboolean powered = FALSE;
+            if (g_variant_lookup(p, "Address", "&s", &a) &&
+                g_ascii_strcasecmp(a, address) == 0 &&
+                (adapter ? (g_variant_lookup(p, "Adapter", "&o", &parent) &&
+                            g_str_equal(parent, adapter)) :
+                           (g_variant_lookup(p, "Powered", "b", &powered) && powered))) {
+                g_free(result);
+                result = g_strdup(path);
+            }
+            g_variant_unref(p);
+        }
+        g_variant_unref(interfaces);
+    }
+    return result;
+}
+
+typedef void (*wl_adapter_cb)(void *, const char *, const char *, bool);
+
+int wl_adapters(wl_adapter_cb cb, void *user) {
+    if (!cb) return -2;
+    GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, NULL);
+    if (!bus) return -3;
+    GVariant *all = objects(bus);
+    g_object_unref(bus);
+    if (!all) return -3;
+    GVariantIter iter;
+    const char *path;
+    GVariant *interfaces;
+    unsigned count = 0;
+    g_variant_iter_init(&iter, all);
+    while (g_variant_iter_next(&iter, "{&o@a{sa{sv}}}", &path, &interfaces)) {
+        GVariant *p = g_variant_lookup_value(interfaces, "org.bluez.Adapter1", G_VARIANT_TYPE("a{sv}"));
+        if (p) {
+            const char *addr = NULL;
+            gboolean powered = FALSE;
+            if (count < 16 && g_variant_lookup(p, "Address", "&s", &addr) &&
+                valid_address(addr) && g_variant_lookup(p, "Powered", "b", &powered)) {
+                cb(user, addr, path, powered != FALSE);
+                ++count;
+            }
+            g_variant_unref(p);
+        }
+        g_variant_unref(interfaces);
+    }
+    g_variant_unref(all);
+    return (int)count;
+}
+
+/* Bounded discovery lease on our own D-Bus connection. Stop only our
+ * discovery session; BlueZ shares discovery between callers. */
+int wl_scan(const char *local, unsigned duration_ms) {
+    if (!local || !valid_address(local) || duration_ms == 0 || duration_ms > 10000) return -2;
+    GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, NULL);
+    if (!bus) return -3;
+    GVariant *all = objects(bus);
+    char *adapter = all ? find_path(all, "org.bluez.Adapter1", local, NULL) : NULL;
+    if (all) g_variant_unref(all);
+    if (!adapter) { g_object_unref(bus); return -3; }
+    GVariantBuilder filter;
+    g_variant_builder_init(&filter, G_VARIANT_TYPE("a{sv}"));
+    g_variant_builder_add(&filter, "{sv}", "Transport", g_variant_new_string("bredr"));
+    GVariant *reply = g_dbus_connection_call_sync(bus, "org.bluez", adapter,
+        "org.bluez.Adapter1", "SetDiscoveryFilter",
+        g_variant_new("(a{sv})", &filter), NULL, G_DBUS_CALL_FLAGS_NONE, 3000, NULL, NULL);
+    int rc = -4;
+    if (reply) {
+        g_variant_unref(reply);
+        reply = g_dbus_connection_call_sync(bus, "org.bluez", adapter,
+            "org.bluez.Adapter1", "StartDiscovery", NULL, NULL,
+            G_DBUS_CALL_FLAGS_NONE, 3000, NULL, NULL);
+        if (reply) {
+            g_variant_unref(reply);
+            g_usleep((gulong)duration_ms * 1000);
+            reply = g_dbus_connection_call_sync(bus, "org.bluez", adapter,
+                "org.bluez.Adapter1", "StopDiscovery", NULL, NULL,
+                G_DBUS_CALL_FLAGS_NONE, 3000, NULL, NULL);
+            if (reply) { g_variant_unref(reply); rc = 0; }
+        }
+    }
+    /* Reset only our discovery filter. */
+    g_variant_builder_init(&filter, G_VARIANT_TYPE("a{sv}"));
+    reply = g_dbus_connection_call_sync(bus, "org.bluez", adapter,
+        "org.bluez.Adapter1", "SetDiscoveryFilter",
+        g_variant_new("(a{sv})", &filter), NULL, G_DBUS_CALL_FLAGS_NONE, 3000, NULL, NULL);
+    if (reply) g_variant_unref(reply);
+    g_free(adapter);
+    g_object_unref(bus);
+    return rc;
+}
+
+/* Pair via the OS's existing agent. No custom agent accepts passkeys or
+ * Just Works on behalf of the user. Never set Trusted automatically. */
+int wl_pair(const char *local, const char *remote) {
+    if (!local || !remote || !valid_address(local) || !valid_address(remote)) return -2;
+    GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, NULL);
+    if (!bus) return -3;
+    GVariant *all = objects(bus);
+    char *adapter = all ? find_path(all, "org.bluez.Adapter1", local, NULL) : NULL;
+    char *device = adapter ? find_path(all, "org.bluez.Device1", remote, adapter) : NULL;
+    if (all) g_variant_unref(all);
+    if (!device) { g_free(adapter); g_object_unref(bus); return -3; }
+    GVariant *reply = g_dbus_connection_call_sync(bus, "org.bluez", device,
+        "org.bluez.Device1", "Pair", NULL, NULL,
+        G_DBUS_CALL_FLAGS_NONE, 60000, NULL, NULL);
+    int rc = -4;
+    if (reply) {
+        g_variant_unref(reply);
+        rc = bonded_on_adapter(bus, local, remote) ? 0 : -5;
+    }
+    g_free(device);
+    g_free(adapter);
+    g_object_unref(bus);
+    return rc;
+}

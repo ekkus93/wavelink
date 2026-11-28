@@ -18,6 +18,12 @@ extern "C" {
     fn wl_sink_state(handle: *mut c_void) -> c_int;
     fn wl_sink_stop(handle: *mut c_void);
     fn wl_rfcomm_candidate(local: *const c_char, remote: *const c_char) -> c_int;
+    fn wl_adapters(
+        cb: extern "C" fn(*mut c_void, *const c_char, *const c_char, bool),
+        user: *mut c_void,
+    ) -> c_int;
+    fn wl_scan(local: *const c_char, duration_ms: u32) -> c_int;
+    fn wl_pair(local: *const c_char, remote: *const c_char) -> c_int;
     fn wl_devices(
         cb: extern "C" fn(*mut c_void, *const c_char, *const c_char, *const c_char, bool, bool),
         user: *mut c_void,
@@ -160,4 +166,46 @@ mod tests {
             -2
         );
     }
+}
+
+#[derive(Debug)]
+pub struct Adapter {
+    pub address: String,
+    pub path: String,
+    pub powered: bool,
+}
+
+extern "C" fn adapter(user: *mut c_void, addr: *const c_char, path: *const c_char, powered: bool) {
+    // SAFETY: synchronous callback, valid borrowed C strings and Vec.
+    let out = unsafe { &mut *user.cast::<Vec<Adapter>>() };
+    let read = |p| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
+    out.push(Adapter {
+        address: read(addr),
+        path: read(path),
+        powered,
+    });
+}
+
+pub fn adapters() -> Result<Vec<Adapter>, i32> {
+    let mut out = Vec::new();
+    // SAFETY: callback completes before this call returns.
+    let result = unsafe { wl_adapters(adapter, (&mut out as *mut Vec<Adapter>).cast()) };
+    if result < 0 { Err(result) } else { Ok(out) }
+}
+
+/// Blocking bounded discovery lease; call on a worker.
+pub fn scan(local: &wavelink_core::identity::Address, duration_ms: u32) -> Result<(), i32> {
+    let local = CString::new(local.as_str()).map_err(|_| -2)?;
+    // SAFETY: C string remains valid for entire call.
+    let result = unsafe { wl_scan(local.as_ptr(), duration_ms) };
+    if result < 0 { Err(result) } else { Ok(()) }
+}
+
+/// Explicit OS pairing only, not evidence of MITM-protected first use.
+pub fn pair(peer: &wavelink_core::identity::Peer) -> Result<(), i32> {
+    let local = CString::new(peer.adapter.as_str()).map_err(|_| -2)?;
+    let remote = CString::new(peer.phone.as_str()).map_err(|_| -2)?;
+    // SAFETY: both C strings remain valid for entire call.
+    let result = unsafe { wl_pair(local.as_ptr(), remote.as_ptr()) };
+    if result < 0 { Err(result) } else { Ok(()) }
 }

@@ -49,3 +49,9 @@ Latest observed Android a7f24e071d1bea2ab58a30f54705f84d7f7ba0d6 and Linux 9f1eb
 ## Reference audio checkpoint
 
 b30fa6c604db70d8c5d1b66cb4ee07214560439b, run https://github.com/ekkus93/wavelink/actions/runs/46196487025: success. 14 reference tests and the same pinned platform framing checks passed. Actual reference Opus encode/decode across both profiles preserved stereo duration and channel integrity; evidence in docs/validation/REFERENCE_AUDIO_2026-11-28.md. Latest read-only observations: Android c3b916ca5050c95be1233ca618e55b13aed2ef73 consumed fixtures/design tokens; Linux 932fb5a7aeccf147e0ee206c8fb9f52c59963eec added native Opus wrapper. These newer platform revisions not yet validated in candidate job. Contract proposal still requires agent confirmation and hardware feasibility remains open.
+
+## Independent regression checkpoint
+
+Verified d48f1f59c206e17aaa589bd843e57074551cfad4, https://github.com/ekkus93/wavelink/actions/runs/46197108759 success; 27 reference tests, same previously pinned platform framing. Six virtual hours of clock drift, min/max 57.417–62.604 ms across +/-500 ppm around 60 ms target, bounded congestion and local stale epoch tests; see docs/validation/REFERENCE_PLAYOUT_2026-11-28.md. No production or physical validation implied.
+
+Android 711b79b983f5263a11f3693facaf8c031ab46865 coordination notes confirm provisional bits/sec (128000 default), replacing earlier kbps implementation; Linux ee0fb3ce6df479c774cdf38f1c00fada88a1b4ae coordination notes explicitly agree with full freeze proposal. Remaining enum/ACK decisions await Android confirmation and owner approval, then normative contract freeze. Refreshed candidate framing pins Android 711b79b983f5263a11f3693facaf8c031ab46865, Linux 1f9c8d1a75efb395a088ee66a95b96cf1d009bdd; pending CI for these newer revisions. No other agent branch modified.

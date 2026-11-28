@@ -116,6 +116,19 @@ jobs:
           cd "$root"
           timeout 60s "$RUNNER_TEMP/wavelink-host" "$RUNNER_TEMP/wavelink-phone.jar" candidate-evidence/received.tsv candidate-evidence/expected.tsv 2>&1 | tee candidate-evidence/wire-session.txt
           cmp candidate-evidence/received.tsv candidate-evidence/expected.tsv
+      - name: Actual platform semantic rejection checks
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          root="$PWD"
+          python3 tests/cross_language/export_semantic.py > candidate-evidence/semantic.tsv
+          cd platform-linux/linux
+          rustc --edition=2021 "$root/tests/cross_language/semantic.rs" -o "$RUNNER_TEMP/wavelink-semantic"
+          cd "$root"
+          "$RUNNER_TEMP/wavelink-semantic" candidate-evidence/semantic.tsv | tee candidate-evidence/rust-semantic.txt
+          kotlinc platform-android/android/protocol/src/main/kotlin/io/github/ekkus93/wavelink/protocol/*.kt tests/cross_language/PhoneNegativeHarness.kt -include-runtime -d "$RUNNER_TEMP/wavelink-phone-negative.jar"
+          java -jar "$RUNNER_TEMP/wavelink-phone-negative.jar" | tee candidate-evidence/kotlin-semantic.txt
       - name: Candidate evidence checksums
         if: always()
         run: |

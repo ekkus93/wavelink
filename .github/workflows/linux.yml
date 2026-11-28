@@ -19,6 +19,8 @@ jobs:
         run: rustup toolchain install 1.88.0 --profile minimal --component rustfmt --component clippy
       - name: Install provisional distro libopus
         run: sudo apt-get update && sudo apt-get install -y libopus-dev libpipewire-0.3-dev libbluetooth-dev libglib2.0-dev && pkg-config --modversion opus
+      - name: Install private graph runtime
+        run: sudo apt-get install -y pipewire pipewire-bin wireplumber dbus
       - name: Run all Rust checks; fail if any fail
         run: |
           status=0
@@ -27,6 +29,7 @@ jobs:
           cargo test --locked --workspace || status=1
           cargo build --locked --workspace || status=1
           bash tests/daemon-smoke.sh || status=1
+          dbus-run-session -- bash tests/native-graph.sh || status=1
           exit "$status"
   rfcomm-spike:
     runs-on: ubuntu-24.04

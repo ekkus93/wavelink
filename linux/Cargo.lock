@@ -26,6 +26,8 @@ name = "wavelink-platform"
 version = "0.1.0"
 dependencies = [
  "wavelink-core",
+ "wavelink-engine",
+ "wavelink-opus",
 ]
 
 [[package]]

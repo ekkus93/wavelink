@@ -101,7 +101,7 @@ class SchemaTests(unittest.TestCase):
                           ("channels",1),("buffer_ms",151),("stream",True)]:
             with self.subTest(key=key,value=value),self.assertRaises(ProtocolError):
                 validate(K.SELECT,{**CONFIG,key:value},"host")
-        for name in ["é"*33,"\\ud800"]:
+        for name in ["é"*33,chr(0xd800)]:
             with self.assertRaises(ProtocolError):
                 validate(K.HELLO,{**hello("host"),"name":name},"host")
         for n in (-1,SAFE+1,True):

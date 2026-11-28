@@ -139,3 +139,77 @@ jobs:
         with:
           name: candidate-framing-${{ github.sha }}
           path: candidate-evidence/
+
+  candidate-engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Resolve engine candidate revisions
+        id: engine
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          data=json.load(open('tests/cross_language/engine-revisions.json'))
+          assert set(data)=={'android','linux'}
+          with open(os.environ['GITHUB_OUTPUT'],'a') as out:
+              for key,value in data.items():
+                  assert re.fullmatch('[0-9a-f]{40}',value)
+                  print(f'{key}={value}',file=out)
+          PY
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.engine.outputs.android }}
+          path: platform-android
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.engine.outputs.linux }}
+          path: platform-linux
+          persist-credentials: false
+      - name: Build and run actual worker integration
+        env:
+          ANDROID_SHA: ${{ steps.engine.outputs.android }}
+          LINUX_SHA: ${{ steps.engine.outputs.linux }}
+        run: |
+          set -euo pipefail
+          mkdir -p engine-evidence
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C platform-android rev-parse HEAD)" = "$ANDROID_SHA"
+          test "$(git -C platform-linux rev-parse HEAD)" = "$LINUX_SHA"
+          printf 'integration=%s\nandroid=%s\nlinux=%s\n' "$GITHUB_SHA" "$ANDROID_SHA" "$LINUX_SHA" > engine-evidence/revisions.txt
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libopus-dev
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          kotlinc platform-android/android/protocol/src/main/kotlin/io/github/ekkus93/wavelink/protocol/*.kt platform-android/android/protocol/src/test/kotlin/io/github/ekkus93/wavelink/protocol/StdioReceiver.kt -include-runtime -d "$RUNNER_TEMP/engine-phone.jar"
+          root="$PWD"
+          mkdir -p "$RUNNER_TEMP/engine-harness/src"
+          cp tests/cross_language/engine_host.rs "$RUNNER_TEMP/engine-harness/src/main.rs"
+          cat > "$RUNNER_TEMP/engine-harness/Cargo.toml" <<EOF
+          [package]
+          name = "wavelink-integration-harness"
+          version = "0.0.0"
+          edition = "2021"
+          [dependencies]
+          wavelink-core = { path = "$root/platform-linux/linux/core" }
+          wavelink-engine = { path = "$root/platform-linux/linux/engine" }
+          [workspace]
+          EOF
+          cd platform-linux/linux
+          rustc --version > "$root/engine-evidence/rustc.txt"
+          cargo build --offline --manifest-path "$RUNNER_TEMP/engine-harness/Cargo.toml"
+          cd "$root"
+          timeout 60s "$RUNNER_TEMP/engine-harness/target/debug/wavelink-integration-harness" "$RUNNER_TEMP/engine-phone.jar" engine-evidence/receiver.txt 2>&1 | tee engine-evidence/host.txt
+      - name: Engine evidence checksums
+        if: always()
+        run: |
+          mkdir -p engine-evidence
+          find engine-evidence -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > engine-evidence/SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: candidate-engine-${{ github.sha }}
+          path: engine-evidence/

@@ -53,7 +53,10 @@ impl Capture {
         let needed = config.samples_per_channel() * 2;
         // Drain at most six frames per poll; bounded by ring capacity.
         for _ in 0..6 {
-            let count = self.ring.pop(&mut self.frame[self.used..needed]).ok_or(Error::Audio)?;
+            let count = self
+                .ring
+                .pop(&mut self.frame[self.used..needed])
+                .ok_or(Error::Audio)?;
             if count == 0 {
                 break;
             }
@@ -64,7 +67,9 @@ impl Capture {
             }
             self.used += count * 2;
             if self.used == needed {
-                engine.pcm(&self.frame[..needed], self.frame_started, now).map_err(|_| Error::Link)?;
+                engine
+                    .pcm(&self.frame[..needed], self.frame_started, now)
+                    .map_err(|_| Error::Link)?;
                 self.used = 0;
             }
         }
@@ -80,11 +85,19 @@ pub struct LiveSession<T> {
 
 impl<T: Read + Write> LiveSession<T> {
     pub fn new(engine: Engine<T>) -> Self {
-        Self { engine, capture: None, failed: false }
+        Self {
+            engine,
+            capture: None,
+            failed: false,
+        }
     }
 
     pub fn state(&self) -> State {
-        if self.failed { State::Closed } else { self.engine.state() }
+        if self.failed {
+            State::Closed
+        } else {
+            self.engine.state()
+        }
     }
 
     pub fn counters(&self) -> Counters {
@@ -96,7 +109,9 @@ impl<T: Read + Write> LiveSession<T> {
     }
 
     pub fn authorize(&mut self, approved: bool, now: u64) -> Result<(), Error> {
-        self.engine.authorize(approved, now).map_err(|_| Error::Link)
+        self.engine
+            .authorize(approved, now)
+            .map_err(|_| Error::Link)
     }
 
     pub fn select(&mut self, config: AudioConfig, now: u64) -> Result<(), Error> {
@@ -119,7 +134,9 @@ impl<T: Read + Write> LiveSession<T> {
     /// Poll at a small interval on a dedicated worker. Any failure removes
     /// the sink immediately. Drop self to close the transport.
     pub fn poll(&mut self, now: u64) -> Result<Vec<Event>, Error> {
-        if self.failed { return Err(Error::Link); }
+        if self.failed {
+            return Err(Error::Link);
+        }
         let result = self.poll_inner(now);
         if result.is_err() {
             self.capture = None;

@@ -160,7 +160,10 @@ impl HostWire {
         self.epoch = self.session.start(now)?;
         self.emit(
             5,
-            format!("{{\"stream\":1,\"epoch\":{},\"seq0\":0,\"ts0\":0}}", self.epoch),
+            format!(
+                "{{\"stream\":1,\"epoch\":{},\"seq0\":0,\"ts0\":0}}",
+                self.epoch
+            ),
         )
     }
 
@@ -173,7 +176,10 @@ impl HostWire {
         let epoch = self.session.stop(now)?;
         self.emit(
             8,
-            format!("{{\"stream\":1,\"epoch\":{epoch},\"reason\":{}}}", quote(reason)),
+            format!(
+                "{{\"stream\":1,\"epoch\":{epoch},\"reason\":{}}}",
+                quote(reason)
+            ),
         )
     }
 
@@ -181,7 +187,11 @@ impl HostWire {
         self.session.set_bitrate(kbps, now)?;
         self.emit(
             13,
-            format!("{{\"epoch\":{},\"bitrate\":{}}}", self.epoch, u32::from(kbps)*1000),
+            format!(
+                "{{\"epoch\":{},\"bitrate\":{}}}",
+                self.epoch,
+                u32::from(kbps) * 1000
+            ),
         )
     }
 
@@ -190,12 +200,17 @@ impl HostWire {
         // Allow human approval to take the specified 60s, with keepalive
         // traffic still required once HELLO is complete.
         if now.saturating_sub(self.last_rx) >= 6000
-            || self.ping.is_some_and(|(_, sent)| now.saturating_sub(sent) >= 6000)
+            || self
+                .ping
+                .is_some_and(|(_, sent)| now.saturating_sub(sent) >= 6000)
         {
             self.session.close();
             return Err(Error::Timeout);
         }
-        if self.state() != State::AwaitHello && self.ping.is_none() && now.saturating_sub(self.last_ping) >= 2000 {
+        if self.state() != State::AwaitHello
+            && self.ping.is_none()
+            && now.saturating_sub(self.last_ping) >= 2000
+        {
             let token = self.next_token;
             self.next_token = token.wrapping_add(1);
             self.last_ping = now;
@@ -228,14 +243,15 @@ impl HostWire {
         let o = value.object()?;
         let event = match header.kind {
             1 => {
-                self.session.hello(field(o,"role")?.string()? == "phone", now)?;
-                Event::Hello(field(o,"name")?.string()?.into())
+                self.session
+                    .hello(field(o, "role")?.string()? == "phone", now)?;
+                Event::Hello(field(o, "name")?.string()?.into())
             }
             2 => {
                 if self.state() != State::Authorizing {
                     return Err(Error::State);
                 }
-                match field(o,"status")?.string()? {
+                match field(o, "status")?.string()? {
                     "pending" => Event::ApprovalPending,
                     "approved" => {
                         self.session.approve(false, true, now)?;
@@ -245,39 +261,41 @@ impl HostWire {
                 }
             }
             4 => {
-                let accepted = field(o,"accepted")?.boolean()?;
-                self.session.select_ack(if accepted { Some(config(o)?) } else { None }, now)?;
+                let accepted = field(o, "accepted")?.boolean()?;
+                self.session
+                    .select_ack(if accepted { Some(config(o)?) } else { None }, now)?;
                 Event::Selected(accepted)
             }
             6 => {
-                let accepted = field(o,"accepted")?.boolean()?;
-                self.session.start_ack(int(o,"epoch")?, accepted, now)?;
+                let accepted = field(o, "accepted")?.boolean()?;
+                self.session.start_ack(int(o, "epoch")?, accepted, now)?;
                 Event::Started(accepted)
             }
             9 => {
-                self.session.stop_ack(int(o,"epoch")?, now)?;
+                self.session.stop_ack(int(o, "epoch")?, now)?;
                 Event::Stopped
             }
-            10 => Event::Reply(self.emit(11, format!("{{\"token\":{}}}", int(o,"token")?))?),
+            10 => Event::Reply(self.emit(11, format!("{{\"token\":{}}}", int(o, "token")?))?),
             11 => {
                 let (token, sent) = self.ping.take().ok_or(Error::State)?;
-                if token != int(o,"token")? {
+                if token != int(o, "token")? {
                     return Err(Error::State);
                 }
                 Event::Pong(now.saturating_sub(sent))
             }
             12 => {
-                if self.state() != State::Streaming || int(o,"epoch")? != self.epoch {
+                if self.state() != State::Streaming || int(o, "epoch")? != self.epoch {
                     return Err(Error::State);
                 }
                 Event::Stats(value)
             }
             14 => {
-                let accepted = field(o,"accepted")?.boolean()?;
-                self.session.bitrate_ack(int(o,"epoch")?, accepted, kbps(o)?, now)?;
+                let accepted = field(o, "accepted")?.boolean()?;
+                self.session
+                    .bitrate_ack(int(o, "epoch")?, accepted, kbps(o)?, now)?;
                 Event::Bitrate(accepted)
             }
-            15 if !field(o,"fatal")?.boolean()? => Event::Warning,
+            15 if !field(o, "fatal")?.boolean()? => Event::Warning,
             15 | 16 => return Err(Error::PeerClosed),
             _ => return Err(Error::State),
         };
@@ -291,8 +309,24 @@ mod tests {
     use super::*;
     use crate::policy::Profile;
 
-    fn incoming(host: &mut HostWire, kind: u8, seq: u32, text: &str, time: u64) -> Result<Event, Error> {
-        host.receive(Header { kind, seq, stream: 0, timestamp: 0, payload_len: text.len() as u32 }, text.as_bytes(), time)
+    fn incoming(
+        host: &mut HostWire,
+        kind: u8,
+        seq: u32,
+        text: &str,
+        time: u64,
+    ) -> Result<Event, Error> {
+        host.receive(
+            Header {
+                kind,
+                seq,
+                stream: 0,
+                timestamp: 0,
+                payload_len: text.len() as u32,
+            },
+            text.as_bytes(),
+            time,
+        )
     }
 
     fn connected() -> HostWire {
@@ -313,12 +347,15 @@ mod tests {
         incoming(&mut h, 4, 2, r#"{"accepted":true,"stream":1,"codec":"opus","rate":48000,"channels":2,"bitrate":128000,"frame_ms":20,"buffer_ms":60}"#, 5).unwrap();
         h.start(6).unwrap();
         incoming(&mut h, 6, 3, r#"{"stream":1,"epoch":1,"accepted":true}"#, 7).unwrap();
-        let packet = h.audio(&[1,2], 8, 8).unwrap();
+        let packet = h.audio(&[1, 2], 8, 8).unwrap();
         assert_eq!(packet.header().timestamp, 0);
         assert_eq!(h.audio(&[3], 9, 9).unwrap().header().timestamp, 960);
         let ping = h.tick(2000).unwrap().unwrap();
         assert_eq!(ping.header.kind, 10);
-        assert!(matches!(incoming(&mut h, 11, 4, r#"{"token":0}"#, 2010), Ok(Event::Pong(10))));
+        assert!(matches!(
+            incoming(&mut h, 11, 4, r#"{"token":0}"#, 2010),
+            Ok(Event::Pong(10))
+        ));
         h.stop("user_stop", 2011).unwrap();
         incoming(&mut h, 9, 5, r#"{"stream":1,"epoch":1}"#, 2012).unwrap();
         assert_eq!(h.state(), State::Ready);

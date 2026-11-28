@@ -1,0 +1,10 @@
+[package]
+name = "wavelink-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+wavelink-core = { path = "../core" }
+wavelink-opus = { path = "../opus" }

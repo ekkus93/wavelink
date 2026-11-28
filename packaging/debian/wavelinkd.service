@@ -1,0 +1,16 @@
+[Unit]
+Description=WaveLink per-user audio companion
+After=pipewire.service
+Wants=pipewire.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/wavelinkd
+ExecStop=/usr/bin/wavelinkctl shutdown
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=default.target

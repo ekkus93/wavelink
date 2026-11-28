@@ -26,6 +26,7 @@ jobs:
           cargo clippy --locked --workspace --all-targets -- -D warnings || status=1
           cargo test --locked --workspace || status=1
           cargo build --locked --workspace || status=1
+          bash tests/daemon-smoke.sh || status=1
           exit "$status"
   rfcomm-spike:
     runs-on: ubuntu-24.04

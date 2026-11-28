@@ -42,3 +42,5 @@ Reference playout/congestion partial I01.3/I02.1/I02.2: 67fcb512a5779294420a696e
 - [ ] Remaining real platform wiring, secure first-use proof, actual codec playback, package and visual/hardware acceptance.
 
 Owner has indicated Claude Code will have access to a real phone and PC. Handoff: docs/integration/CLAUDE_CODE_HANDOFF.md. Do not mark parent acceptance complete based on partial reference evidence.
+
+- [x] Additional I04.2 partial: isolated actual PipeWire graph -> LiveSession -> actual Android connection worker, 8d714cc8f6064b3d44236dd2fc5976a285d256d6, https://github.com/ekkus93/wavelink/actions/runs/46200513840 success. 16 signal-bearing Opus packets, independent tap stereo tone separation, packet receipt and STOP cleanup verified. Actual Android decode/AudioTrack, radio, full daemon lifecycle remain open. See latest handoff checkpoint.

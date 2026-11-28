@@ -14,9 +14,9 @@ pub enum Error {
 }
 
 pub struct Packet {
-    pub header: Header,
-    pub epoch: u32,
-    pub captured_ms: u64,
+    header: Header,
+    epoch: u32,
+    captured_ms: u64,
     bytes: [u8; MAX_OPUS as usize],
 }
 
@@ -45,6 +45,14 @@ impl Packet {
             captured_ms,
             bytes,
         })
+    }
+
+    pub fn header(&self) -> Header {
+        self.header
+    }
+
+    pub fn epoch(&self) -> u32 {
+        self.epoch
     }
 
     pub fn payload(&self) -> &[u8] {

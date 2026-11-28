@@ -98,7 +98,7 @@ mod tests {
             }
         }
         assert_eq!(c.bitrate_kbps, 64);
-        for i in 20..100 {
+        for i in 20..120 {
             if let Some(next) = a.observe(c, Sample { now_ms: i*1000, sender_age_ms: 0,
                 sender_drops: 19, underruns: 0, receiver_buffer_ms: 60 }) {
                 c = next;

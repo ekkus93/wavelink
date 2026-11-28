@@ -57,6 +57,7 @@ impl ResultUpdate {
 pub struct Backend {
     tx: SyncSender<Action>,
     rx: Receiver<ResultUpdate>,
+    join: Option<std::thread::JoinHandle<()>>,
     pub devices: String,
     pub phase: &'static str,
     pub error: Option<&'static str>,
@@ -70,10 +71,11 @@ impl Backend {
     pub fn start() -> Self {
         let (tx, commands) = mpsc::sync_channel(8);
         let (updates, rx) = mpsc::sync_channel(8);
-        std::thread::spawn(move || worker(commands, updates, open_verified));
+        let join = std::thread::spawn(move || worker(commands, updates, open_verified));
         Self {
             tx,
             rx,
+            join: Some(join),
             devices: "[]".into(),
             phase: "disconnected",
             error: None,
@@ -104,6 +106,24 @@ impl Backend {
             TrySendError::Full(_) => "backend_busy",
             TrySendError::Disconnected(_) => "backend_unavailable",
         })
+    }
+}
+
+impl Drop for Backend {
+    fn drop(&mut self) {
+        // Close the command channel, then allow the owner to retire its
+        // session and restore any owned default before the process exits.
+        let (dummy, _) = mpsc::sync_channel(1);
+        drop(std::mem::replace(&mut self.tx, dummy));
+        if let Some(join) = self.join.take() {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !join.is_finished() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            if join.is_finished() {
+                let _ = join.join();
+            }
+        }
     }
 }
 
@@ -639,6 +659,36 @@ mod tests {
                 break;
             }
         }
+        assert_eq!(phone.read(&mut [0]).unwrap(), 0);
+        drop(tx);
+        join.join().unwrap();
+    }
+
+    #[test]
+    fn late_connector_result_is_dropped_after_disconnect() {
+        use std::os::unix::net::UnixStream;
+
+        let peer = Peer::parse("11:22:33:44:55:66/AA:BB:CC:DD:EE:FF").unwrap();
+        let (host, mut phone) = UnixStream::pair().unwrap();
+        host.set_nonblocking(true).unwrap();
+        phone.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let slot = std::sync::Mutex::new(Some(host));
+        let (release_tx, release_rx) = mpsc::sync_channel(1);
+        let release_rx = std::sync::Mutex::new(release_rx);
+        let (tx, rx) = mpsc::sync_channel(8);
+        let (updates, results) = mpsc::sync_channel(8);
+        let join = std::thread::spawn(move || {
+            worker(rx, updates, move |_| {
+                release_rx.lock().unwrap().recv().map_err(|_| "test_closed")?;
+                slot.lock().unwrap().take().map(Verified).ok_or("test_closed")
+            });
+        });
+        tx.send(Action::Connect(peer, Profile::Balanced.config(), false, true, false)).unwrap();
+        assert_eq!(results.recv_timeout(Duration::from_secs(1)).unwrap().phase, "connecting");
+        tx.send(Action::Disconnect).unwrap();
+        assert_eq!(results.recv_timeout(Duration::from_secs(1)).unwrap().phase, "disconnected");
+        release_tx.send(()).unwrap();
+        // EOF, not a HELLO from a superseded connection generation.
         assert_eq!(phone.read(&mut [0]).unwrap(), 0);
         drop(tx);
         join.join().unwrap();

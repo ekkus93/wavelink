@@ -3,7 +3,7 @@
 Use Ralph Bridge exclusively, exact-head CAS on ralph/wavelink-integration only. Original IDs map to integration deliverables below; platform owners retain their tasks. All checkboxes require evidence, no physical claims.
 
 - [x] I00.1 Verify repository/branches and create assigned branch at 4e5d598a7dbf233ff8776a23506822678e6e6726 (P00.1); Ralph Bridge creation receipt 07a14dc450854ccd890ccc0889ff607c.
-- [ ] I00.2 Establish owned infrastructure, coordination and hardware TODO; verify committed paths (P00.1/P00.5).
+- [x] I00.2 Establish owned infrastructure, coordination and hardware TODO; verify committed paths (P00.1/P00.5). Verified atomic commit 3fe2443e73816132c9c7eef1f52005a8bafaf1a0, all seven blob receipts matched.
 - [ ] I01.1 Freeze protocol schema, enum values and all-message golden frames with agents (P02.1).
 - [ ] I01.2 Negative corpus, incremental bounded parser, malformed UTF-8/JSON, modular sequence, resource and fuzz checks (P02.2/P02.5).
 - [ ] I01.3 Reference session/authorization, epoch, control deadlines, keepalive, retry/cancel tests (P02.3/P03.4/P03.5).
@@ -19,3 +19,7 @@ Use Ralph Bridge exclusively, exact-head CAS on ralph/wavelink-integration only.
 - [ ] I05.2 Track physical validation separately (P01.H1/H2/P12.1–9); see PHASE_1_HARDWARE_TODO.md.
 
 Initial assets: positive framing corpus (partial registry; unresolved enums and SELECT_ACK), one real Opus packet, design token baseline. No CI evidence yet; partial tasks remain open. See PHASE_1_COORDINATION.md for contract questions.
+
+## Evidence
+
+Reference CI 619b435b18fbec6d64e1f537d3857e053e2f4635: https://github.com/ekkus93/wavelink/actions/runs/46196085488 succeeded. Partial I01.1/I01.2/I02.1/I02.2/I03.1/I04.1 evidence: 15 independent vectors, header split tests, malformed JSON/headers, bounded seeded stream transport and mutation smoke, actual Opus decode, baseline contrast pairs, generated token artifact. Full schema, fuzz, session state, longer audio, complete M3 mapping and reproducibility remain open. Exact revision candidate framing harness added; results not yet observed.

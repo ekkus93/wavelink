@@ -31,3 +31,11 @@ Original specification baseline: 6365cecb6ab952a3335c5fca2a29d75e8027c138. All s
 
 No platform implementation or CI observed at initial snapshot. Hardware H02/H04 are early feasibility gates, H01–H17 remain unexecuted. No Phase 2. No merge or release without owner approval. Proposed merge order: shared integration contracts first, then Android/Linux in whichever order dependency/CI evidence supports, then combined exact-merge validation. Temporary CI workspaces must record all three exact revisions; do not write to other agents' branches.
 
+
+## First integration checkpoint — 2026-11-28
+
+- Fixture/token initial publication: 3fe2443e73816132c9c7eef1f52005a8bafaf1a0.
+- Reference implementation: 54d54eda31c7b6723f824add68745ead7548ab23.
+- Reference CI exact head 619b435b18fbec6d64e1f537d3857e053e2f4635, run https://github.com/ekkus93/wavelink/actions/runs/46196085488: success, including framing/short IO, actual libopus decode, token generation and baseline role contrast. This is not evidence for a later SHA.
+- Read-only platform inspection: Android 477957425304de8a3df5502482b720e62c59d29c has FrameCodec.kt; Linux 55369814ab7901d850838667ac4399dee0dc75db has framing.rs and decoder.rs. Both match v1.0 framing layout on inspection; neither has full JSON/session schema at these revisions.
+- Candidate framing harness uses actual platform source files with pinned three-revision checkout, no changes to either platform branch. It intentionally verifies only framing, not full build, security, codec, transport integration or radio. Kotlin compiler from runner is recorded, not yet pinned to platform Gradle Kotlin version. Candidate results pending.

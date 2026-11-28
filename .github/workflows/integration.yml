@@ -45,3 +45,70 @@ jobs:
           name: reference-${{ github.sha }}
           path: evidence/
           if-no-files-found: error
+
+  candidate-framing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Resolve explicit candidate revisions
+        id: candidate
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          data = json.load(open('tests/cross_language/revisions.json'))
+          assert set(data) == {'android', 'linux'}
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              for key, value in data.items():
+                  assert re.fullmatch('[0-9a-f]{40}', value)
+                  print(f'{key}={value}', file=f)
+          PY
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.candidate.outputs.android }}
+          path: platform-android
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.candidate.outputs.linux }}
+          path: platform-linux
+          persist-credentials: false
+      - name: Verify candidate identity
+        env:
+          ANDROID_SHA: ${{ steps.candidate.outputs.android }}
+          LINUX_SHA: ${{ steps.candidate.outputs.linux }}
+        run: |
+          mkdir -p candidate-evidence
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C platform-android rev-parse HEAD)" = "$ANDROID_SHA"
+          test "$(git -C platform-linux rev-parse HEAD)" = "$LINUX_SHA"
+          printf 'integration=%s\nandroid=%s\nlinux=%s\n' "$GITHUB_SHA" "$ANDROID_SHA" "$LINUX_SHA" > candidate-evidence/revisions.txt
+          python3 tests/cross_language/export.py > candidate-evidence/vectors.tsv
+      - name: Rust production framing
+        run: |
+          set -o pipefail
+          root="$PWD"
+          cd platform-linux/linux
+          rustc --version | tee "$root/candidate-evidence/rustc.txt"
+          rustc --edition=2021 "$root/tests/cross_language/rust.rs" -o "$RUNNER_TEMP/wavelink-rust-harness"
+          "$RUNNER_TEMP/wavelink-rust-harness" "$root/candidate-evidence/vectors.tsv" | tee "$root/candidate-evidence/rust-tests.txt"
+      - name: Kotlin production framing
+        run: |
+          set -o pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          kotlinc -version 2>&1 | tee candidate-evidence/kotlinc.txt
+          kotlinc platform-android/android/protocol/src/main/kotlin/io/github/ekkus93/wavelink/protocol/FrameCodec.kt tests/cross_language/KotlinHarness.kt -include-runtime -d "$RUNNER_TEMP/wavelink-kotlin-harness.jar"
+          java -jar "$RUNNER_TEMP/wavelink-kotlin-harness.jar" candidate-evidence/vectors.tsv | tee candidate-evidence/kotlin-tests.txt
+      - name: Candidate evidence checksums
+        if: always()
+        run: |
+          mkdir -p candidate-evidence
+          find candidate-evidence -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > candidate-evidence/SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: candidate-framing-${{ github.sha }}
+          path: candidate-evidence/

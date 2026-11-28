@@ -150,6 +150,8 @@ impl State {
         let before = self.preferences();
         let prior_route = self.auto_route;
         let prior_reconnect = self.reconnect;
+        let prior_config = self.config;
+        let prior_automatic = self.profile == "automatic";
         match req.command {
             Command::Status => return (reply(id, true, &self.snapshot(true)), false),
             Command::Diagnostics => return (reply(id, true, &self.snapshot(false)), false),
@@ -159,7 +161,7 @@ impl State {
             }
             Command::Scan(adapter) => return self.submit(id, Action::Scan(adapter)),
             Command::Pair(peer) => return self.submit(id, Action::Pair(peer)),
-            Command::Connect(peer) => return self.submit(id, Action::Connect(peer, self.config, self.auto_route, self.reconnect)),
+            Command::Connect(peer) => return self.submit(id, Action::Connect(peer, self.config, self.auto_route, self.reconnect, self.profile == "automatic")),
             Command::Authorize(peer) => return self.submit(id, Action::Authorize(peer)),
             Command::Forget(peer) => {
                 if self.peer_store.forget(&peer).is_err() {
@@ -194,6 +196,9 @@ impl State {
         if self.save().is_err() {
             let _ = self.restore(before.as_bytes());
             return (error(id, "preferences_write_failed"), false);
+        }
+        if prior_config != self.config || prior_automatic != (self.profile == "automatic") {
+            let _ = self.backend.send(Action::Configure(self.config, self.profile == "automatic"));
         }
         if prior_reconnect != self.reconnect {
             let _ = self.backend.send(Action::Reconnect(self.reconnect));

@@ -1,6 +1,7 @@
 //! Phase 1 host primitives.
 #![forbid(unsafe_code)]
 
+pub mod adaptive;
 pub mod audio_queue;
 pub mod decoder;
 pub mod framing;

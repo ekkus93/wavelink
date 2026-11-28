@@ -80,6 +80,10 @@ impl<T: Read + Write> Engine<T> {
         self.host.config()
     }
 
+    pub fn queue_age_ms(&self, now: u64) -> u64 {
+        self.queue.as_ref().map_or(0, |q| q.oldest_age_ms(now))
+    }
+
     pub fn counters(&self) -> Counters {
         self.counters
     }

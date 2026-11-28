@@ -6,6 +6,7 @@ use std::io::{Read, Write};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::time::{Duration, Instant};
+use wavelink_core::adaptive::{Adaptive, Sample};
 use wavelink_core::host_wire::Event;
 use wavelink_core::identity::{Address, Peer};
 use wavelink_core::json::quote;
@@ -20,7 +21,8 @@ pub enum Action {
     Refresh,
     Scan(Option<Address>),
     Pair(Peer),
-    Connect(Peer, AudioConfig, bool, bool),
+    Connect(Peer, AudioConfig, bool, bool, bool),
+    Configure(AudioConfig, bool),
     Reconnect(bool),
     Audio(AudioCommand),
     Authorize(Peer),
@@ -133,6 +135,10 @@ struct Session<T> {
     approved: bool,
     selected: bool,
     starting: bool,
+    automatic: bool,
+    adapt: Adaptive,
+    bitrate_pending: bool,
+    suspended: bool,
 }
 
 impl<T: Read + Write> Session<T> {
@@ -141,6 +147,7 @@ impl<T: Read + Write> Session<T> {
         verified: Verified<T>,
         config: AudioConfig,
         auto_route: bool,
+        automatic: bool,
         now: u64,
     ) -> Result<Self, &'static str> {
         let nonce = nonce().map_err(|_| "entropy_unavailable")?;
@@ -155,6 +162,10 @@ impl<T: Read + Write> Session<T> {
             approved: false,
             selected: false,
             starting: false,
+            automatic,
+            adapt: Adaptive::default(),
+            bitrate_pending: false,
+            suspended: false,
         })
     }
 
@@ -167,6 +178,17 @@ impl<T: Read + Write> Session<T> {
             .map_err(|_| "authorization_failed")?;
         self.approved = true;
         Ok(())
+    }
+
+    fn configure(&mut self, config: AudioConfig, automatic: bool, now: u64) {
+        self.config = config;
+        self.automatic = automatic;
+        self.adapt.reset(now);
+        if self.suspended {
+            self.suspended = false;
+            self.selected = false;
+            self.starting = false;
+        }
     }
 
     fn audio_command(&mut self, command: AudioCommand) -> Result<(), &'static str> {
@@ -192,23 +214,61 @@ impl<T: Read + Write> Session<T> {
             match event {
                 Event::Selected(false) => return Err("selection_rejected"),
                 Event::Started(false) => return Err("start_rejected"),
+                Event::Started(true) => self.adapt.reset(now),
+                Event::Bitrate(accepted) => {
+                    self.bitrate_pending = false;
+                    if !accepted {
+                        self.config = self.live.config().ok_or("config_unavailable")?;
+                        self.adapt.reset(now);
+                    }
+                }
+                Event::Stopped if !self.suspended => {
+                    self.selected = false;
+                    self.starting = false;
+                }
                 Event::Stats(stats) => {
                     if let Ok(o) = stats.object() {
                         let focus = o.get("focus_state").and_then(|v| v.string().ok());
                         if matches!(focus, Some("lost" | "lost_transient" | "unavailable"))
                             && self.live.state() == State::Streaming
                         {
+                            self.suspended = true;
+                            self.auto_route = false;
                             self.audio = None;
                             self.live
                                 .stop("focus_lost", now)
                                 .map_err(|_| "stop_failed")?;
+                        } else if self.automatic && !self.bitrate_pending && self.live.state() == State::Streaming {
+                            let number = |k: &str| o.get(k).and_then(|v| v.int().ok()).and_then(|n| u64::try_from(n).ok());
+                            if let (Some(current), Some(underruns), Some(buffer)) = (self.live.config(), number("underruns"), number("buffered_ms")) {
+                                if current == self.config {
+                                    if let Some(next) = self.adapt.observe(current, Sample {
+                                        now_ms: now, sender_age_ms: self.live.queue_age_ms(now), sender_drops: self.live.counters().dropped_frames,
+                                        underruns, receiver_buffer_ms: buffer,
+                                    }) {
+                                        self.config = next;
+                                    }
+                                }
+                            }
                         }
                     }
                 }
                 _ => {}
             }
         }
-        if self.live.state() == State::Ready && self.approved {
+        if self.live.state() == State::Streaming && !self.bitrate_pending && !self.suspended {
+            let current = self.live.config().ok_or("config_unavailable")?;
+            if current.frame_ms != self.config.frame_ms || current.buffer_ms != self.config.buffer_ms {
+                // The old epoch must stop and ACK before fresh SELECT/START.
+                self.auto_route = false; // do not reclaim after manual routing
+                self.audio = None;
+                self.live.stop("reconfigure", now).map_err(|_| "stop_failed")?;
+            } else if current.bitrate_kbps != self.config.bitrate_kbps {
+                self.live.bitrate(self.config.bitrate_kbps, now).map_err(|_| "bitrate_failed")?;
+                self.bitrate_pending = true;
+            }
+        }
+        if self.live.state() == State::Ready && self.approved && !self.suspended {
             if !self.selected {
                 self.live
                     .select(self.config, now)
@@ -223,6 +283,7 @@ impl<T: Read + Write> Session<T> {
             State::AwaitHello => "hello",
             State::Authorizing => "authorizing",
             State::Negotiating => "negotiating",
+            State::Ready if self.suspended => "suspended",
             State::Ready => "ready",
             State::Starting => "starting",
             State::Streaming => "streaming",
@@ -294,6 +355,7 @@ struct Target {
     peer: Peer,
     config: AudioConfig,
     auto_route: bool,
+    automatic: bool,
 }
 
 type Pending<T> = (Attempt, Receiver<Result<Verified<T>, &'static str>>);
@@ -356,17 +418,26 @@ fn worker<T: Read + Write + Send + 'static>(
                     publish(&tx, ResultUpdate::phase("disconnected", None));
                 }
             }
-            Ok(Action::Connect(peer, config, auto_route, reconnect)) => {
+            Ok(Action::Connect(peer, config, auto_route, reconnect, automatic)) => {
                 if session.is_some() || pending.is_some() {
                     publish(&tx, ResultUpdate::phase("busy", Some("disconnect_first")));
                     continue;
                 }
                 previously_streamed = false;
                 let a = recovery.begin(reconnect, now);
-                target = Some(Target { peer: peer.clone(), config, auto_route });
+                target = Some(Target { peer: peer.clone(), config, auto_route, automatic });
                 attempt = Some(a);
                 pending = Some(launch(Arc::clone(&connector), peer, a));
                 publish(&tx, ResultUpdate::phase("connecting", None));
+            }
+            Ok(Action::Configure(config, automatic)) => {
+                if let Some(t) = &mut target {
+                    t.config = config;
+                    t.automatic = automatic;
+                }
+                if let Some(s) = &mut session {
+                    s.configure(config, automatic, now);
+                }
             }
             Ok(Action::Audio(command)) => {
                 if let AudioCommand::AutoRoute(value) = &command {
@@ -441,7 +512,7 @@ fn worker<T: Read + Write + Send + 'static>(
             pending = None;
             if recovery.current(a) {
                 if let Some(t) = &target {
-                    match result.and_then(|v| Session::new(t.peer.clone(), v, t.config, t.auto_route, now)) {
+                    match result.and_then(|v| Session::new(t.peer.clone(), v, t.config, t.auto_route, t.automatic, now)) {
                         Ok(s) => session = Some(s),
                         Err(e) => {
                             recovery.fail(a, previously_streamed && e == "transport_unavailable", now, entropy());
@@ -516,7 +587,7 @@ mod tests {
                 slot.lock().unwrap().take().map(Verified).ok_or("test_closed")
             });
         });
-        tx.send(Action::Connect(p.clone(), Profile::Balanced.config(), false, false))
+        tx.send(Action::Connect(p.clone(), Profile::Balanced.config(), false, false, false))
             .unwrap();
 
         fn receive(phone: &mut UnixStream) -> (Header, String) {
@@ -583,7 +654,7 @@ mod tests {
         let (tx, rx) = mpsc::sync_channel(8);
         let (updates, results) = mpsc::sync_channel(8);
         let join = std::thread::spawn(move || worker(rx, updates, open_verified));
-        tx.send(Action::Connect(p, Profile::Balanced.config(), false, false))
+        tx.send(Action::Connect(p, Profile::Balanced.config(), false, false, false))
             .unwrap();
         assert_eq!(
             results.recv_timeout(Duration::from_secs(1)).unwrap().phase,

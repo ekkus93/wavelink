@@ -101,6 +101,14 @@ impl<T: Read + Write> LiveSession<T> {
         }
     }
 
+    pub fn config(&self) -> Option<AudioConfig> {
+        self.engine.config()
+    }
+
+    pub fn queue_age_ms(&self, now: u64) -> u64 {
+        self.engine.queue_age_ms(now)
+    }
+
     pub fn counters(&self) -> Counters {
         self.engine.counters()
     }

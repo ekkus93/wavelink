@@ -69,10 +69,16 @@ fn reject_invalid_inputs() {
     assert!(matches!(Encoder::new(31999), Err(Error::InvalidBitrate)));
     let mut encoder = Encoder::new(128000).unwrap();
     let mut packet = [0; MAX_PACKET];
-    assert_eq!(encoder.encode(&[0; 959], &mut packet), Err(Error::InvalidFrame));
+    assert_eq!(
+        encoder.encode(&[0; 959], &mut packet),
+        Err(Error::InvalidFrame)
+    );
     assert_eq!(encoder.set_bitrate(256001), Err(Error::InvalidBitrate));
     let mut decoder = BenchDecoder::new().unwrap();
-    assert_eq!(decoder.decode(&[], &mut [0; 1920]), Err(Error::InvalidPacket));
+    assert_eq!(
+        decoder.decode(&[], &mut [0; 1920]),
+        Err(Error::InvalidPacket)
+    );
     assert_eq!(
         decoder.decode(&[0; MAX_PACKET + 1], &mut [0; 1920]),
         Err(Error::InvalidPacket)

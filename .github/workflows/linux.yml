@@ -19,10 +19,14 @@ jobs:
         run: rustup toolchain install 1.88.0 --profile minimal --component rustfmt --component clippy
       - name: Install provisional distro libopus
         run: sudo apt-get update && sudo apt-get install -y libopus-dev && pkg-config --modversion opus
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - run: cargo test --locked --workspace
-      - run: cargo build --locked --workspace
+      - name: Run all Rust checks; fail if any fail
+        run: |
+          status=0
+          cargo fmt --all -- --check || status=1
+          cargo clippy --locked --workspace --all-targets -- -D warnings || status=1
+          cargo test --locked --workspace || status=1
+          cargo build --locked --workspace || status=1
+          exit "$status"
   rfcomm-spike:
     runs-on: ubuntu-24.04
     steps:

@@ -15,7 +15,7 @@ A check requires exact-head relevant CI evidence. Shared parent IDs remain open 
 - [ ] L01.2 (P01.2) Unprivileged BlueZ adapter/device discovery, SDP and secure RFCOMM feasibility; document selected API and link/bond evidence.
 - [ ] L01.3 (P01.3) Deterministic bidirectional benchmark, fragmentation/stalls/RTT/corruption.
 - [ ] L01.4 (P01.4) Deterministic tone and Opus bench sender.
-- [ ] L02.1a (P02.1) Binary header registry and bounds; local tests.
+- [x] L02.1a (P02.1) Binary header registry and bounds; local tests. Exact evidence: `55369814ab7901d850838667ac4399dee0dc75db`, [run 46196068024](https://github.com/ekkus93/wavelink/actions/runs/46196068024); fmt/clippy/test/build passed.
 - [ ] L02.1b (P02.1) Strict JSON schemas and canonical cross-language fixtures, pinned from integration branch.
 - [ ] L02.2 (P02.2) Incremental parsing, bounded writer, short I/O, cancellation and adversarial input.
 - [ ] L02.3 (P02.3) Role/approval/selection/start/stop/bitrate/stats state machine; sequence and epoch invariants.
@@ -71,4 +71,11 @@ A check requires exact-head relevant CI evidence. Shared parent IDs remain open 
 - [ ] LH03 (P12.1/P12.5–P12.8) H01/H08–H17 install, soak, recovery, RF, accessibility and offline.
 - [ ] LH04 (P12.9) Owner release approval, no Phase 2 without separate approval.
 
-Hardware blocked: no access to actual Linux Bluetooth adapter/Android phone. Continue independent software; simulation never qualifies as radio validation. Integration coordination branch lookup initially returned a generic error; retry when available. No shared file modifications.
+Hardware blocked: no access to actual Linux Bluetooth adapter/Android phone. Continue independent software; simulation never qualifies as radio validation. Integration coordination branch now available; see docs/linux/INTEGRATION_CONTRACT.md. No shared file modifications.
+
+## Evidence checkpoint
+
+- `96fe72c8dddb30b3959d90d6abad6c381e6a0b12` [CI 46196193190](https://github.com/ekkus93/wavelink/actions/runs/46196193190) passed Rust and RFCOMM spike build/input validation. No radio hardware was used; L01.2 remains open.
+- `55369814ab7901d850838667ac4399dee0dc75db` also passed local decoder/profile/route-policy tests. Real graph, complete schema and cancellation are still open.
+- Agent 3's three-revision framing run [46196261840](https://github.com/ekkus93/wavelink/actions/runs/46196261840) passed at Linux `55369814ab7901d850838667ac4399dee0dc75db`, Android `477957425304de8a3df5502482b720e62c59d29c`, integration `3dab5a116bb6cd8a22185ce0fd20229e5ea10ac9`; not evidence for subsequent heads.
+- `9f1ebe9b23638cb8dfc497b65aa19779da58e365` [CI 46196302697](https://github.com/ekkus93/wavelink/actions/runs/46196302697) and `932fb5a7aeccf147e0ee206c8fb9f52c59963eec` [CI 46196403824](https://github.com/ekkus93/wavelink/actions/runs/46196403824) failed rustfmt before tests; fixing formatting without dropping checks. Ubuntu runner's provisional libopus is 1.4. Actual shared fixture and codec tests pending; L04.1 remains open (also requires pinned version and Debian testing).

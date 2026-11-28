@@ -43,12 +43,7 @@ impl Default for FrameWriter {
 }
 
 impl FrameWriter {
-    pub fn start(
-        &mut self,
-        header: Header,
-        payload: &[u8],
-        now_ms: u64,
-    ) -> Result<(), WriteError> {
+    pub fn start(&mut self, header: Header, payload: &[u8], now_ms: u64) -> Result<(), WriteError> {
         if self.failed {
             return Err(WriteError::Closed);
         }

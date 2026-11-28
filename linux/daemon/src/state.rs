@@ -1,5 +1,6 @@
 //! Persist only non-secret preferences; backend status is deliberately honest.
 use crate::backend::{Action, Backend};
+use wavelink_platform::audio_worker::Command as AudioCommand;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -127,9 +128,11 @@ impl State {
     }
 
     fn snapshot(&self, include_devices: bool) -> String {
-        format!("{{\"state\":{},\"backend_ready\":false,\"sink_available\":{},\"phone\":null,\"rtt_ms\":{},\"level\":null,\"volume\":null,\"muted\":null,\"preferences\":{},\"devices\":{},\"notice\":{}}}",
+        format!("{{\"state\":{},\"backend_ready\":false,\"sink_available\":{},\"phone\":null,\"rtt_ms\":{},\"level\":null,\"volume\":{},\"muted\":{},\"preferences\":{},\"devices\":{},\"notice\":{}}}",
             quote(self.backend.phase), self.backend.sink,
             self.backend.rtt.map_or("null".into(), |n| n.to_string()),
+            self.backend.volume.map_or("null".into(), |n| n.to_string()),
+            self.backend.muted.map_or("null".into(), |v| v.to_string()),
             self.preferences(), if include_devices { &self.backend.devices } else { "[]" },
             quote(self.backend.error.unwrap_or("Physical link security and shared contract validation pending")))
     }
@@ -145,6 +148,7 @@ impl State {
         let id = req.id;
         self.backend.refresh();
         let before = self.preferences();
+        let prior_route = self.auto_route;
         match req.command {
             Command::Status => return (reply(id, true, &self.snapshot(true)), false),
             Command::Diagnostics => return (reply(id, true, &self.snapshot(false)), false),
@@ -154,7 +158,7 @@ impl State {
             }
             Command::Scan(adapter) => return self.submit(id, Action::Scan(adapter)),
             Command::Pair(peer) => return self.submit(id, Action::Pair(peer)),
-            Command::Connect(peer) => return self.submit(id, Action::Connect(peer, self.config)),
+            Command::Connect(peer) => return self.submit(id, Action::Connect(peer, self.config, self.auto_route)),
             Command::Authorize(peer) => return self.submit(id, Action::Authorize(peer)),
             Command::Forget(peer) => {
                 if self.peer_store.forget(&peer).is_err() {
@@ -163,11 +167,11 @@ impl State {
                 return self.submit(id, Action::Forget(peer));
             }
             Command::Disconnect => return self.submit(id, Action::Disconnect),
-            Command::Mute(_)
-            | Command::Volume(_)
-            | Command::TestSound
-            | Command::Route(_)
-            | Command::SetAutostart(_) => return (error(id, "backend_unavailable"), false),
+            Command::Mute(v) => return self.submit(id, Action::Audio(AudioCommand::Mute(v))),
+            Command::Volume(v) => return self.submit(id, Action::Audio(AudioCommand::Volume(v))),
+            Command::TestSound => return self.submit(id, Action::Audio(AudioCommand::Tone)),
+            Command::Route(v) => return self.submit(id, Action::Audio(AudioCommand::Route(v))),
+            Command::SetAutostart(_) => return (error(id, "backend_unavailable"), false),
             Command::SetAutoRoute(v) => self.auto_route = v,
             Command::SetReconnect(v) => self.reconnect = v,
             Command::SetCustom(c) => {
@@ -189,6 +193,9 @@ impl State {
         if self.save().is_err() {
             let _ = self.restore(before.as_bytes());
             return (error(id, "preferences_write_failed"), false);
+        }
+        if prior_route != self.auto_route {
+            let _ = self.backend.send(Action::Audio(AudioCommand::AutoRoute(self.auto_route)));
         }
         (reply(id, true, &self.snapshot(true)), false)
     }

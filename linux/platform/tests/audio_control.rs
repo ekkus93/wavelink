@@ -39,12 +39,18 @@ fn volume_mute_and_explicit_target() {
         let mut pcm = [0i16; 960];
         while !tone.is_finished() && Instant::now() < deadline {
             let n = consumer.pop(&mut pcm).unwrap();
-            signal += pcm[..2*n].iter().filter(|&&s| s.abs_diff(0) > 50).count();
+            signal += pcm[..2 * n].iter().filter(|&&s| s.abs_diff(0) > 50).count();
             std::thread::sleep(Duration::from_millis(2));
         }
         tone.join().unwrap().unwrap();
     });
-    assert!(signal > 1000, "directed test tone did not reach sink: {signal}");
+    assert!(
+        signal > 1000,
+        "directed test tone did not reach sink: {signal}"
+    );
     drop(sink);
-    assert!(api::tone(&cancel).is_err(), "missing sink must not fall back");
+    assert!(
+        api::tone(&cancel).is_err(),
+        "missing sink must not fall back"
+    );
 }

@@ -129,7 +129,12 @@ impl Worker {
                 let _ = release(&mut claim, &info);
             }
         });
-        Self { tx, stop, snapshot, join: Some(join) }
+        Self {
+            tx,
+            stop,
+            snapshot,
+            join: Some(join),
+        }
     }
 
     pub fn send(&self, command: Command) -> Result<(), &'static str> {
@@ -140,7 +145,10 @@ impl Worker {
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        self.snapshot.try_lock().map(|v| v.clone()).unwrap_or_default()
+        self.snapshot
+            .try_lock()
+            .map(|v| v.clone())
+            .unwrap_or_default()
     }
 }
 

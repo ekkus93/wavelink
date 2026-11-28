@@ -11,13 +11,15 @@ use wavelink_core::json::quote;
 use wavelink_core::policy::AudioConfig;
 use wavelink_core::session::State;
 use wavelink_engine::Engine;
+use wavelink_platform::audio_worker::{Command as AudioCommand, Worker as AudioWorker};
 use wavelink_platform::live::LiveSession;
 
 pub enum Action {
     Refresh,
     Scan(Option<Address>),
     Pair(Peer),
-    Connect(Peer, AudioConfig),
+    Connect(Peer, AudioConfig, bool),
+    Audio(AudioCommand),
     Authorize(Peer),
     Forget(Peer),
     Disconnect,
@@ -29,6 +31,8 @@ struct ResultUpdate {
     error: Option<&'static str>,
     sink: bool,
     rtt: Option<u64>,
+    volume: Option<u8>,
+    muted: Option<bool>,
 }
 
 impl ResultUpdate {
@@ -39,6 +43,8 @@ impl ResultUpdate {
             error,
             sink: false,
             rtt: None,
+            volume: None,
+            muted: None,
         }
     }
 }
@@ -51,6 +57,8 @@ pub struct Backend {
     pub error: Option<&'static str>,
     pub sink: bool,
     pub rtt: Option<u64>,
+    pub volume: Option<u8>,
+    pub muted: Option<bool>,
 }
 
 impl Backend {
@@ -66,6 +74,8 @@ impl Backend {
             error: None,
             sink: false,
             rtt: None,
+            volume: None,
+            muted: None,
         }
     }
 
@@ -78,6 +88,8 @@ impl Backend {
             self.error = update.error;
             self.sink = update.sink;
             self.rtt = update.rtt;
+            self.volume = update.volume;
+            self.muted = update.muted;
         }
     }
 
@@ -110,7 +122,10 @@ fn nonce() -> std::io::Result<String> {
 
 struct Session<T> {
     peer: Peer,
+    // Drop control worker (and restore owned default) before removing sink.
+    audio: Option<AudioWorker>,
     live: LiveSession<T>,
+    auto_route: bool,
     config: AudioConfig,
     approved: bool,
     selected: bool,
@@ -122,6 +137,7 @@ impl<T: Read + Write> Session<T> {
         peer: Peer,
         verified: Verified<T>,
         config: AudioConfig,
+        auto_route: bool,
         now: u64,
     ) -> Result<Self, &'static str> {
         let nonce = nonce().map_err(|_| "entropy_unavailable")?;
@@ -129,7 +145,9 @@ impl<T: Read + Write> Session<T> {
             .map_err(|_| "protocol_error")?;
         Ok(Self {
             peer,
+            audio: None,
             live: LiveSession::new(engine),
+            auto_route,
             config,
             approved: false,
             selected: false,
@@ -148,6 +166,19 @@ impl<T: Read + Write> Session<T> {
         Ok(())
     }
 
+    fn audio_command(&mut self, command: AudioCommand) -> Result<(), &'static str> {
+        if let AudioCommand::AutoRoute(value) = &command {
+            self.auto_route = *value;
+        }
+        if let Some(worker) = &self.audio {
+            worker.send(command)
+        } else if matches!(command, AudioCommand::AutoRoute(_)) {
+            Ok(())
+        } else {
+            Err("audio_not_ready")
+        }
+    }
+
     fn poll(&mut self, now: u64) -> Result<ResultUpdate, &'static str> {
         let events = self.live.poll(now).map_err(|_| "session_failed")?;
         for event in events {
@@ -160,6 +191,7 @@ impl<T: Read + Write> Session<T> {
                         if matches!(focus, Some("lost" | "lost_transient" | "unavailable"))
                             && self.live.state() == State::Streaming
                         {
+                            self.audio = None;
                             self.live
                                 .stop("focus_lost", now)
                                 .map_err(|_| "stop_failed")?;
@@ -190,12 +222,19 @@ impl<T: Read + Write> Session<T> {
             State::Stopping => "stopping",
             State::Closed => return Err("session_closed"),
         };
+        let sink = self.live.sink_state().is_some_and(|s| s >= 1);
+        if sink && self.audio.is_none() {
+            self.audio = Some(AudioWorker::start(self.auto_route));
+        }
+        let audio = self.audio.as_ref().map(AudioWorker::snapshot).unwrap_or_default();
         Ok(ResultUpdate {
             devices: None,
             phase,
-            error: None,
-            sink: self.live.sink_state().is_some_and(|s| s >= 1),
+            error: audio.error,
+            sink,
             rtt: self.live.counters().rtt_ms,
+            volume: audio.info.as_ref().and_then(|i| i.volume),
+            muted: audio.info.as_ref().and_then(|i| i.muted),
         })
     }
 }
@@ -262,17 +301,28 @@ fn worker<T: Read + Write>(
                 session = None;
                 publish(&tx, ResultUpdate::phase("disconnected", None));
             }
-            Ok(Action::Connect(peer, config)) => {
+            Ok(Action::Connect(peer, config, auto_route)) => {
                 if session.is_some() {
                     publish(&tx, ResultUpdate::phase("busy", Some("disconnect_first")));
                     continue;
                 }
                 publish(&tx, ResultUpdate::phase("connecting", None));
                 match connector(&peer)
-                    .and_then(|v| Session::new(peer, v, config, clock.elapsed().as_millis() as u64))
+                    .and_then(|v| Session::new(peer, v, config, auto_route, clock.elapsed().as_millis() as u64))
                 {
                     Ok(s) => session = Some(s),
                     Err(e) => publish(&tx, ResultUpdate::phase("disconnected", Some(e))),
+                }
+            }
+            Ok(Action::Audio(command)) => {
+                if let Some(s) = &mut session {
+                    if let Err(e) = s.audio_command(command) {
+                        let mut update = ResultUpdate::phase("streaming", Some(e));
+                        update.sink = s.live.sink_state().is_some_and(|s| s >= 1);
+                        publish(&tx, update);
+                    }
+                } else if !matches!(command, AudioCommand::AutoRoute(_)) {
+                    publish(&tx, ResultUpdate::phase("disconnected", Some("audio_not_ready")));
                 }
             }
             Ok(Action::Authorize(peer)) => {
@@ -363,7 +413,7 @@ mod tests {
                 slot.borrow_mut().take().map(Verified).ok_or("test_closed")
             });
         });
-        tx.send(Action::Connect(p.clone(), Profile::Balanced.config()))
+        tx.send(Action::Connect(p.clone(), Profile::Balanced.config(), false))
             .unwrap();
 
         fn receive(phone: &mut UnixStream) -> (Header, String) {
@@ -430,7 +480,7 @@ mod tests {
         let (tx, rx) = mpsc::sync_channel(8);
         let (updates, results) = mpsc::sync_channel(8);
         let join = std::thread::spawn(move || worker(rx, updates, open_verified));
-        tx.send(Action::Connect(p, Profile::Balanced.config()))
+        tx.send(Action::Connect(p, Profile::Balanced.config(), false))
             .unwrap();
         assert_eq!(
             results.recv_timeout(Duration::from_secs(1)).unwrap().phase,

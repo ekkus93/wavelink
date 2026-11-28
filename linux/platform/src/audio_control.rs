@@ -1,7 +1,7 @@
 //! Control plane via PipeWire's PulseAudio compatibility server.
 //! Never invoke these blocking functions on the capture/transport worker.
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const SINK: &str = "wavelink.speaker";
 
@@ -18,7 +18,10 @@ extern "C" {
     fn wl_audio_default(expected: *const c_char, target: *const c_char) -> c_int;
     fn wl_audio_volume(percent: u32) -> c_int;
     fn wl_audio_mute(muted: c_int) -> c_int;
-    fn wl_audio_tone(cancelled: extern "C" fn(*const c_void) -> c_int, user: *const c_void) -> c_int;
+    fn wl_audio_tone(
+        cancelled: extern "C" fn(*const c_void) -> c_int,
+        user: *const c_void,
+    ) -> c_int;
 }
 
 #[derive(Clone, Debug, Default)]

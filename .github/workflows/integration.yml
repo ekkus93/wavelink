@@ -203,6 +203,18 @@ jobs:
           cargo build --offline --manifest-path "$RUNNER_TEMP/engine-harness/Cargo.toml"
           cd "$root"
           timeout 60s "$RUNNER_TEMP/engine-harness/target/debug/wavelink-integration-harness" "$RUNNER_TEMP/engine-phone.jar" engine-evidence/receiver.txt 2>&1 | tee engine-evidence/host.txt
+      - name: Isolated real PipeWire graph to Android receiver worker
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends libpipewire-0.3-dev libbluetooth-dev libglib2.0-dev pipewire pipewire-bin wireplumber dbus
+          root="$PWD"
+          mkdir -p "$RUNNER_TEMP/engine-harness/src/bin"
+          cp tests/cross_language/graph_host.rs "$RUNNER_TEMP/engine-harness/src/bin/graph-host.rs"
+          sed -i '/^\[workspace\]/i wavelink-platform = { path = "'$root'/platform-linux/linux/platform" }\nwavelink-opus = { path = "'$root'/platform-linux/linux/opus" }' "$RUNNER_TEMP/engine-harness/Cargo.toml"
+          cd platform-linux/linux
+          cargo build --offline --manifest-path "$RUNNER_TEMP/engine-harness/Cargo.toml" --bin graph-host
+          cd "$root"
+          dbus-run-session -- bash tests/cross_language/private_graph.sh "$RUNNER_TEMP/engine-harness/target/debug/graph-host" "$RUNNER_TEMP/engine-phone.jar" engine-evidence
       - name: Engine evidence checksums
         if: always()
         run: |

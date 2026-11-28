@@ -1,0 +1,47 @@
+name: WaveLink integration reference
+on:
+  push:
+    branches: [master, ralph/wavelink-integration]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install codec runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libopus0
+      - name: Record environment
+        run: |
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/integration-sha.txt
+          test "$(cat evidence/integration-sha.txt)" = "$GITHUB_SHA"
+          python3 --version > evidence/python.txt
+          dpkg-query -W libopus0 > evidence/opus.txt
+          cat /etc/os-release > evidence/os.txt
+      - name: Reference regression
+        run: |
+          set -o pipefail
+          python3 -m unittest discover -s tests -v 2>&1 | tee evidence/reference-tests.txt
+      - name: Generate design constants
+        run: python3 design/generate.py --output evidence/generated
+      - name: Checksums
+        if: always()
+        run: |
+          mkdir -p evidence
+          find evidence -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > evidence/SHA256SUMS
+      - name: Upload reference evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: reference-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: error

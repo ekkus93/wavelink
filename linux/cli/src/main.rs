@@ -21,8 +21,16 @@ fn run(args: &[String]) -> Result<bool, Box<dyn std::error::Error>> {
             (cmd.as_str(), None)
         }
         [cmd, value]
-            if ["profile", "connect", "pair", "authorize", "forget", "route", "scan"]
-                .contains(&cmd.as_str()) =>
+            if [
+                "profile",
+                "connect",
+                "pair",
+                "authorize",
+                "forget",
+                "route",
+                "scan",
+            ]
+            .contains(&cmd.as_str()) =>
         {
             (cmd.as_str(), Some(quote(value)))
         }

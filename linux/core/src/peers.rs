@@ -24,7 +24,8 @@ fn valid_bond_id(s: &str) -> bool {
     // Not a Bluetooth link key, PIN, name, or MAC. Only the trusted OS
     // verifier supplies this opaque incarnation ID.
     (16..=128).contains(&s.len())
-        && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
 fn valid_label(s: &str) -> bool {
@@ -157,7 +158,13 @@ mod tests {
         assert!(p.approve(a).is_err());
         p.approve(record()).unwrap();
         let encoded = p.encode();
-        let entry = encoded.split_once('[').unwrap().1.split_once(']').unwrap().0;
+        let entry = encoded
+            .split_once('[')
+            .unwrap()
+            .1
+            .split_once(']')
+            .unwrap()
+            .0;
         let duplicated = format!("{{\"version\":1,\"peers\":[{entry},{entry}]}}");
         assert!(Peers::decode(duplicated.as_bytes()).is_err());
         assert!(Peers::decode(br#"{"version":2,"peers":[]}"#).is_err());

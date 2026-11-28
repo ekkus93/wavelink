@@ -46,7 +46,11 @@ class TrustedPeersTest {
         r.rememberVerified(identity,"PC",true,true)
         storage.fail = true
         assertThrows(IOException::class.java) { r.forget(identity.address) }
-        assertTrue(r.containsVerified(identity,true)) // mutation was not committed
+        assertFalse(r.isHealthy())
+        assertFalse(r.containsVerified(identity,true)) // fail closed until explicit recovery
+        storage.fail = false
+        assertThrows(IOException::class.java) { r.forget(identity.address) }
+        assertTrue(TrustedPeers(storage).containsVerified(identity,true)) // last durable record, explicit recovery required
         storage.bytes = byteArrayOf(1,2,3)
         assertThrows(IOException::class.java) { TrustedPeers(storage) }
     }

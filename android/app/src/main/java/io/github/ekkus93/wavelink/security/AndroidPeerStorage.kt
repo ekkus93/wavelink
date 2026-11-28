@@ -7,8 +7,9 @@ import java.io.FileNotFoundException
 import java.io.IOException
 
 /** Private, excluded-from-backup registry. Use one instance from the future service owner. */
-class AndroidPeerStorage(context: Context) : PeerStorage {
-    private val file = AtomicFile(File(context.applicationContext.noBackupFilesDir, "trusted-peers-v1.bin"))
+class AndroidPeerStorage internal constructor(base: File) : PeerStorage {
+    constructor(context: Context) : this(File(context.applicationContext.noBackupFilesDir, "trusted-peers-v1.bin"))
+    private val file = AtomicFile(base)
     override fun read(): ByteArray? {
         return try {
             file.openRead().use { input ->

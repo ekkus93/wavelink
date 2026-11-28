@@ -29,12 +29,14 @@ interface PeerStorage {
 
 class TrustedPeers(private val storage: PeerStorage) {
     private var peers = storage.read()?.let { decode(it) } ?: emptyList()
+    private var healthy = true
+    @Synchronized fun isHealthy(): Boolean = healthy
 
     @Synchronized fun list(): List<TrustedPeer> = peers.toList()
 
     /** Both key proof and live OS bond are required, independently of display name. */
     @Synchronized fun containsVerified(identity: VerifiedPeerIdentity, bonded: Boolean): Boolean =
-        bonded && peers.any { it.identity == identity }
+        healthy && bonded && peers.any { it.identity == identity }
 
     /** Call only after independent identity verification and explicit local consent. */
     @Synchronized fun rememberVerified(identity: VerifiedPeerIdentity, label: String, bonded: Boolean, consent: Boolean) {
@@ -69,7 +71,14 @@ class TrustedPeers(private val storage: PeerStorage) {
     }
 
     private fun save(next: List<TrustedPeer>) {
-        storage.replace(encode(next))
+        if (!healthy) throw IOException("Peer registry unavailable; reopen only after explicit recovery")
+        val bytes = encode(next)
+        try { storage.replace(bytes) } catch (e: Exception) {
+            // A failed revocation or ambiguous write must never leave an active
+            // session relying on the old in-memory authorization.
+            healthy = false
+            throw IOException("Peer registry write failed; trust disabled", e)
+        }
         peers = next
     }
 

@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import java.util.concurrent.atomic.AtomicBoolean
 import io.github.ekkus93.wavelink.BuildConfig
 import io.github.ekkus93.wavelink.MainActivity
 import io.github.ekkus93.wavelink.transport.HostStatus
@@ -24,6 +25,9 @@ class WaveLinkService : Service() {
     private var host: RfcommHost? = null
     private var generation = 0L
     private var foreground = false
+    private var retiring = false
+    private var ownsLease = false
+    private var destroyed = false
     private var wakeLock: PowerManager.WakeLock? = null
     private var volume = 1f
     private var muted = false
@@ -40,7 +44,7 @@ class WaveLinkService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             START -> {
-                if (host != null) return START_NOT_STICKY
+                if (host != null || retiring) return START_NOT_STICKY
                 if (!BuildConfig.DEBUG || !intent.getBooleanExtra(BENCH_CONFIRMED,false)) {
                     BridgeRuntime.update(BridgeState(HostStatus(false,"error","Production peer verification is not implemented")))
                     stopSelf(); return START_NOT_STICKY
@@ -49,6 +53,11 @@ class WaveLinkService : Service() {
                     BridgeRuntime.update(BridgeState(HostStatus(false,"error","Nearby Devices permission required")))
                     stopSelf(); return START_NOT_STICKY
                 }
+                if (!LISTENER_LEASE.compareAndSet(false,true)) {
+                    BridgeRuntime.update(BridgeState(HostStatus(false,"error","Previous listener is still stopping. Retry when it has retired."),volume=volume,muted=muted))
+                    stopSelf(); return START_NOT_STICKY
+                }
+                ownsLease = true
                 BridgeRuntime.update(BridgeState(HostStatus(true,"connecting","Starting listener"),volume=volume,muted=muted))
                 try {
                     startForeground(NOTIFICATION, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
@@ -91,7 +100,7 @@ class WaveLinkService : Service() {
             }
             else -> if (host == null) stopSelf()
         }
-        if (host == null && intent?.action != START) stopSelf()
+        if (host == null && !retiring && intent?.action != START) stopSelf()
         return START_NOT_STICKY
     }
 
@@ -143,16 +152,50 @@ class WaveLinkService : Service() {
     }
 
     private fun stopBridge(message: String, error: Boolean = false) {
-        generation++
-        host?.close(); host = null
+        if (retiring) return
+        val token = ++generation
+        val previous = host
+        host = null
+        if (previous == null) {
+            releaseLease()
+            finishStop(message,error)
+            return
+        }
+        retiring = true
+        BridgeRuntime.update(BridgeState(HostStatus(true,"stopping","Stopping audio and Bluetooth…"),volume=volume,muted=muted))
+        refreshNotification()
+        previous.retire {
+            main.post {
+                releaseLease()
+                retiring = false
+                if (!destroyed && generation == token) finishStop(message,error)
+            }
+        }
+    }
+
+    private fun releaseLease() {
+        if (ownsLease) {
+            ownsLease = false
+            LISTENER_LEASE.set(false)
+        }
+    }
+
+    private fun finishStop(message: String, error: Boolean) {
         releaseWakeLock()
         BridgeRuntime.update(BridgeState(HostStatus(false,if(error) "error" else "disconnected",message),volume=volume,muted=muted))
         if (foreground) { stopForeground(STOP_FOREGROUND_REMOVE); foreground=false }
         stopSelf()
     }
+
     override fun onDestroy() {
+        destroyed = true
         generation++
-        host?.close(); host=null
+        val previous = host
+        host = null
+        if (previous != null) {
+            retiring = true
+            previous.retire { main.post { releaseLease(); retiring=false } }
+        } else if (!retiring) releaseLease()
         releaseWakeLock()
         if (BridgeRuntime.state.host.active) BridgeRuntime.update(BridgeState(volume=volume,muted=muted))
         super.onDestroy()
@@ -169,6 +212,7 @@ class WaveLinkService : Service() {
         const val BENCH_CONFIRMED="bench_confirmed"
         const val APPROVAL_ID="approval_id"
         const val VALUE="value"
+        private val LISTENER_LEASE=AtomicBoolean(false)
         private const val CHANNEL="wavelink_connection"
         private const val NOTIFICATION=5001
     }

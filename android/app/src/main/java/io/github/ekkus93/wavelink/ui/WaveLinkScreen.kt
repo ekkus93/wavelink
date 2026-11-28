@@ -84,7 +84,7 @@ fun WaveLinkScreen(
                                 Text("Independent of Linux and Android system media volume.",style=MaterialTheme.typography.bodySmall)
                             }
                         }
-                        Button(onClick=onStop,modifier=Modifier.fillMaxWidth()) { Text("Disconnect and stop listening") }
+                        Button(onClick=onStop,enabled=state.host.stage!="stopping",modifier=Modifier.fillMaxWidth()) { Text("Disconnect and stop listening") }
                     } else {
                         Button(onClick={showBench=true},enabled=benchAvailable,modifier=Modifier.fillMaxWidth()) { Text("Start local test listener") }
                         Text(if(benchAvailable) "Development build · controlled hardware testing only." else "Verified production pairing is not ready.",
@@ -167,7 +167,7 @@ private fun HomeCard(state: BridgeState) {
             Surface(shape=MaterialTheme.shapes.extraLarge,color=colors.primaryContainer) {
                 Text(when(state.host.stage) {
                     "streaming" -> "Streaming"; "connected" -> "Connected"; "approval" -> "Approval required"
-                    "listening" -> "Listening"; "error" -> "Unavailable"; else -> if(state.host.active) "Connecting" else "Disconnected"
+                    "listening" -> "Listening"; "stopping" -> "Stopping"; "error" -> "Unavailable"; else -> if(state.host.active) "Connecting" else "Disconnected"
                 },Modifier.padding(horizontal=14.dp,vertical=8.dp),color=colors.onPrimaryContainer,style=MaterialTheme.typography.labelLarge)
             }
             Text(if(state.host.peerName.isNotBlank()) state.host.peerName else "Your phone, your speaker",style=MaterialTheme.typography.headlineSmall)

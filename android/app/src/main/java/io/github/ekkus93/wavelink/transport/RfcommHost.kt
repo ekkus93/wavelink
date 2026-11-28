@@ -44,7 +44,7 @@ internal class RfcommHost(
     private val onFailure: (String) -> Unit,
     initialVolume: Float,
     initialMuted: Boolean
-) : Closeable {
+) {
     private val app = context.applicationContext
     private val lock = Any()
     private val stopped = AtomicBoolean(false)
@@ -192,17 +192,24 @@ internal class RfcommHost(
         conn.run("WaveLink", nonce)
     }
 
-    override fun close() {
+    /** Never block the Android main thread on a platform socket or audio release. */
+    fun retire(onRetired: () -> Unit) {
         if (!stopped.compareAndSet(false,true)) return
         approval.clear()
         engine.cancelNow()
-        synchronized(lock) {
-            closeQuietly(connection)
-            closeQuietly(socket)
-            closeQuietly(listener)
-        }
-        // Close sockets to unblock workers. The connection owner retires the audio
-        // epoch in its finally block; do not interrupt that cleanup/join.
+        Thread({
+            val resources = synchronized(lock) { Triple(connection, socket, listener) }
+            closeQuietly(resources.first)
+            closeQuietly(resources.second)
+            closeQuietly(resources.third)
+            // No new listener may acquire the process lease until BOTH owners retire.
+            worker.join()
+            while (true) {
+                try { engine.flush(); break }
+                catch (_: IOException) { Thread.sleep(100) }
+            }
+            onRetired()
+        }, "WaveLink-retire").start()
     }
     private fun closeQuietly(c: Closeable?) {
         try { c?.close() } catch (_: IOException) { /* already closed */ }

@@ -120,6 +120,13 @@ impl Recovery {
             .is_some_and(|start| now.saturating_sub(start) >= 10_000)
     }
 
+    pub fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+        if !enabled && self.phase == Phase::RetryWait {
+            self.cancel();
+        }
+    }
+
     pub fn cancel(&mut self) {
         self.next();
         self.phase = Phase::Idle;

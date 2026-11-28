@@ -7,7 +7,7 @@ use wavelink_core::host_wire::Event;
 use wavelink_core::pcm_ring::Consumer;
 use wavelink_core::policy::AudioConfig;
 use wavelink_core::session::State;
-use wavelink_engine::{Counters, Engine};
+use wavelink_engine::{Counters, Engine, Failure};
 
 const CAPACITY: usize = 2880; // 60 ms at 48 kHz
 const MAX_POLL_GAP_MS: u64 = 40;
@@ -15,6 +15,7 @@ const MAX_POLL_GAP_MS: u64 = 40;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
     Link,
+    Transport,
     Audio,
     Discontinuity,
 }
@@ -146,7 +147,10 @@ impl<T: Read + Write> LiveSession<T> {
     }
 
     fn poll_inner(&mut self, now: u64) -> Result<Vec<Event>, Error> {
-        let events = self.engine.poll(now).map_err(|_| Error::Link)?;
+        let events = self.engine.poll(now).map_err(|e| match e {
+            Failure::Transport => Error::Transport,
+            _ => Error::Link,
+        })?;
         for event in &events {
             match event {
                 Event::Started(true) => self.capture = Some(Capture::start(now)?),

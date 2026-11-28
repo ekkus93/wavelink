@@ -3,6 +3,7 @@
 //! have been validated. The session loop is compiled, not a fake success.
 use std::fs::File;
 use std::io::{Read, Write};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::time::{Duration, Instant};
 use wavelink_core::host_wire::Event;
@@ -10,15 +11,17 @@ use wavelink_core::identity::{Address, Peer};
 use wavelink_core::json::quote;
 use wavelink_core::policy::AudioConfig;
 use wavelink_core::session::State;
+use wavelink_core::recovery::{Attempt, Phase, Recovery};
 use wavelink_engine::Engine;
 use wavelink_platform::audio_worker::{Command as AudioCommand, Worker as AudioWorker};
-use wavelink_platform::live::LiveSession;
+use wavelink_platform::live::{Error as LiveError, LiveSession};
 
 pub enum Action {
     Refresh,
     Scan(Option<Address>),
     Pair(Peer),
-    Connect(Peer, AudioConfig, bool),
+    Connect(Peer, AudioConfig, bool, bool),
+    Reconnect(bool),
     Audio(AudioCommand),
     Authorize(Peer),
     Forget(Peer),
@@ -180,7 +183,11 @@ impl<T: Read + Write> Session<T> {
     }
 
     fn poll(&mut self, now: u64) -> Result<ResultUpdate, &'static str> {
-        let events = self.live.poll(now).map_err(|_| "session_failed")?;
+        let events = self.live.poll(now).map_err(|e| match e {
+            LiveError::Transport => "transport_lost",
+            LiveError::Audio | LiveError::Discontinuity => "audio_interrupted",
+            LiveError::Link => "session_failed",
+        })?;
         for event in events {
             match event {
                 Event::Selected(false) => return Err("selection_rejected"),
@@ -282,39 +289,91 @@ fn publish(tx: &SyncSender<ResultUpdate>, update: ResultUpdate) {
     let _ = tx.try_send(update);
 }
 
-fn worker<T: Read + Write>(
+#[derive(Clone)]
+struct Target {
+    peer: Peer,
+    config: AudioConfig,
+    auto_route: bool,
+}
+
+type Pending<T> = (Attempt, Receiver<Result<Verified<T>, &'static str>>);
+
+fn launch<T: Send + 'static>(
+    connector: Arc<impl Fn(&Peer) -> Result<Verified<T>, &'static str> + Send + Sync + 'static>,
+    peer: Peer,
+    attempt: Attempt,
+) -> Pending<T> {
+    let (tx, rx) = mpsc::sync_channel(1);
+    // Blocking SDP cannot occupy the session owner. At most one outstanding
+    // connector; a cancelled result is dropped before it can send HELLO.
+    std::thread::spawn(move || {
+        let _ = tx.send(connector(&peer));
+    });
+    (attempt, rx)
+}
+
+fn entropy() -> u32 {
+    let mut bytes = [0u8; 4];
+    if File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes)).is_ok() {
+        u32::from_ne_bytes(bytes)
+    } else {
+        0
+    }
+}
+
+fn worker<T: Read + Write + Send + 'static>(
     rx: Receiver<Action>,
     tx: SyncSender<ResultUpdate>,
-    connector: impl Fn(&Peer) -> Result<Verified<T>, &'static str>,
+    connector: impl Fn(&Peer) -> Result<Verified<T>, &'static str> + Send + Sync + 'static,
 ) {
+    let connector = Arc::new(connector);
     let clock = Instant::now();
     let mut session: Option<Session<T>> = None;
+    let mut recovery = Recovery::default();
+    let mut target: Option<Target> = None;
+    let mut pending: Option<Pending<T>> = None;
+    let mut attempt: Option<Attempt> = None;
+    let mut previously_streamed = false;
     let mut last_publish = 0;
     loop {
         let now = clock.elapsed().as_millis() as u64;
-        match rx.recv_timeout(Duration::from_millis(if session.is_some() {
+        match rx.recv_timeout(Duration::from_millis(if session.is_some() || pending.is_some() {
             2
         } else {
-            100
+            50
         })) {
             Ok(Action::Disconnect) => {
+                recovery.cancel();
                 session = None;
+                target = None;
+                previously_streamed = false;
                 publish(&tx, ResultUpdate::phase("disconnected", None));
             }
-            Ok(Action::Connect(peer, config, auto_route)) => {
-                if session.is_some() {
+            Ok(Action::Reconnect(enabled)) => {
+                recovery.set_enabled(enabled);
+                if recovery.phase() == Phase::Idle && session.is_none() && pending.is_none() {
+                    target = None;
+                    publish(&tx, ResultUpdate::phase("disconnected", None));
+                }
+            }
+            Ok(Action::Connect(peer, config, auto_route, reconnect)) => {
+                if session.is_some() || pending.is_some() {
                     publish(&tx, ResultUpdate::phase("busy", Some("disconnect_first")));
                     continue;
                 }
+                previously_streamed = false;
+                let a = recovery.begin(reconnect, now);
+                target = Some(Target { peer: peer.clone(), config, auto_route });
+                attempt = Some(a);
+                pending = Some(launch(Arc::clone(&connector), peer, a));
                 publish(&tx, ResultUpdate::phase("connecting", None));
-                match connector(&peer)
-                    .and_then(|v| Session::new(peer, v, config, auto_route, clock.elapsed().as_millis() as u64))
-                {
-                    Ok(s) => session = Some(s),
-                    Err(e) => publish(&tx, ResultUpdate::phase("disconnected", Some(e))),
-                }
             }
             Ok(Action::Audio(command)) => {
+                if let AudioCommand::AutoRoute(value) = &command {
+                    if let Some(t) = &mut target {
+                        t.auto_route = *value;
+                    }
+                }
                 if let Some(s) = &mut session {
                     if let Err(e) = s.audio_command(command) {
                         let mut update = ResultUpdate::phase("streaming", Some(e));
@@ -329,25 +388,25 @@ fn worker<T: Read + Write>(
                 if let Some(s) = &mut session {
                     if let Err(e) = s.authorize(&peer, now) {
                         session = None;
+                        recovery.cancel();
+                        target = None;
                         publish(&tx, ResultUpdate::phase("disconnected", Some(e)));
                     }
                 } else {
-                    publish(
-                        &tx,
-                        ResultUpdate::phase("disconnected", Some("approval_not_pending")),
-                    );
+                    publish(&tx, ResultUpdate::phase("disconnected", Some("approval_not_pending")));
                 }
             }
             Ok(Action::Forget(peer)) => {
-                if session.as_ref().is_some_and(|s| s.peer == peer) {
+                if target.as_ref().is_some_and(|t| t.peer == peer) {
+                    recovery.cancel();
                     session = None;
+                    target = None;
+                    previously_streamed = false;
+                    publish(&tx, ResultUpdate::phase("disconnected", None));
                 }
-                // Persistent approval is intentionally not stored until bond
-                // incarnation can be verified. Never remove OS bonds silently.
-                publish(&tx, ResultUpdate::phase("disconnected", None));
             }
             Ok(action) => {
-                if session.is_some() {
+                if session.is_some() || pending.is_some() || recovery.phase() == Phase::RetryWait {
                     publish(&tx, ResultUpdate::phase("busy", Some("disconnect_first")));
                     continue;
                 }
@@ -372,17 +431,61 @@ fn worker<T: Read + Write>(
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
-        if let Some(s) = &mut session {
-            let now = clock.elapsed().as_millis() as u64;
-            match s.poll(now) {
-                Ok(update) if now.saturating_sub(last_publish) >= 100 => {
-                    publish(&tx, update);
-                    last_publish = now;
+        let now = clock.elapsed().as_millis() as u64;
+        let completion = pending.as_ref().and_then(|(a, result)| match result.try_recv() {
+            Ok(v) => Some((*a, v)),
+            Err(mpsc::TryRecvError::Disconnected) => Some((*a, Err("connector_failed"))),
+            Err(mpsc::TryRecvError::Empty) => None,
+        });
+        if let Some((a, result)) = completion {
+            pending = None;
+            if recovery.current(a) {
+                if let Some(t) = &target {
+                    match result.and_then(|v| Session::new(t.peer.clone(), v, t.config, t.auto_route, now)) {
+                        Ok(s) => session = Some(s),
+                        Err(e) => {
+                            recovery.fail(a, previously_streamed && e == "transport_unavailable", now, entropy());
+                            let phase = if recovery.phase() == Phase::RetryWait { "retry_wait" } else { "disconnected" };
+                            publish(&tx, ResultUpdate::phase(phase, Some(e)));
+                        }
+                    }
                 }
-                Ok(_) => {}
+            }
+        }
+        if let Some(s) = &mut session {
+            match s.poll(now) {
+                Ok(update) => {
+                    if update.phase == "streaming" {
+                        if let Some(a) = attempt {
+                            recovery.active(a, now);
+                        }
+                        previously_streamed = true;
+                    }
+                    if now.saturating_sub(last_publish) >= 100 {
+                        publish(&tx, update);
+                        last_publish = now;
+                    }
+                }
                 Err(e) => {
                     session = None;
-                    publish(&tx, ResultUpdate::phase("disconnected", Some(e)));
+                    if let Some(a) = attempt {
+                        recovery.fail(a, previously_streamed && matches!(e, "transport_lost" | "audio_interrupted"), now, entropy());
+                    }
+                    let phase = if recovery.phase() == Phase::RetryWait { "retry_wait" } else { "disconnected" };
+                    publish(&tx, ResultUpdate::phase(phase, Some(e)));
+                }
+            }
+        }
+        if session.is_none() && pending.is_none() {
+            if let Some(a) = recovery.poll(now) {
+                if let Some(t) = &mut target {
+                    // Retry always re-verifies the link and requires fresh
+                    // explicit approval until bond-incarnation persistence is
+                    // supported. Never reclaim an output after a user change.
+                    t.auto_route = false;
+                    pending = Some(launch(Arc::clone(&connector), t.peer.clone(), a));
+                    attempt = Some(a);
+                    publish(&tx, ResultUpdate::phase("connecting", None));
                 }
             }
         }
@@ -405,15 +508,15 @@ mod tests {
         phone
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();
-        let slot = std::cell::RefCell::new(Some(host));
+        let slot = std::sync::Mutex::new(Some(host));
         let (tx, rx) = mpsc::sync_channel(8);
         let (updates, results) = mpsc::sync_channel(8);
         let join = std::thread::spawn(move || {
-            worker(rx, updates, |_| {
-                slot.borrow_mut().take().map(Verified).ok_or("test_closed")
+            worker(rx, updates, move |_| {
+                slot.lock().unwrap().take().map(Verified).ok_or("test_closed")
             });
         });
-        tx.send(Action::Connect(p.clone(), Profile::Balanced.config(), false))
+        tx.send(Action::Connect(p.clone(), Profile::Balanced.config(), false, false))
             .unwrap();
 
         fn receive(phone: &mut UnixStream) -> (Header, String) {
@@ -480,7 +583,7 @@ mod tests {
         let (tx, rx) = mpsc::sync_channel(8);
         let (updates, results) = mpsc::sync_channel(8);
         let join = std::thread::spawn(move || worker(rx, updates, open_verified));
-        tx.send(Action::Connect(p, Profile::Balanced.config(), false))
+        tx.send(Action::Connect(p, Profile::Balanced.config(), false, false))
             .unwrap();
         assert_eq!(
             results.recv_timeout(Duration::from_secs(1)).unwrap().phase,

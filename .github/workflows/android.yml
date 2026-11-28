@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       GRADLE_VERSION: '8.11.1'
     steps:
@@ -44,6 +44,7 @@ jobs:
           yes | "$manager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
           set -o pipefail
           "$manager" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+          echo "ANDROID_SDKMANAGER=$manager" >> "$GITHUB_ENV"
       - name: Install version-pinned Gradle
         shell: bash
         run: |
@@ -55,15 +56,62 @@ jobs:
           printf '%s  %s\n' "$(cat "$dist.sha256")" "$dist" | sha256sum -c -
           unzip -q "$dist"
           echo "$RUNNER_TEMP/gradle-$GRADLE_VERSION/bin" >> "$GITHUB_PATH"
+      - name: Restore Gradle dependency cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ~/.gradle/caches
+          key: android-gradle-${{ runner.os }}-8.11.1-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle.properties') }}
+          restore-keys: android-gradle-${{ runner.os }}-8.11.1-
       - name: Build, lint and test
         working-directory: android
-        run: gradle --no-daemon --stacktrace :protocol:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            set +e
+            gradle --no-daemon --stacktrace :protocol:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee "$RUNNER_TEMP/wavelink-gradle-$attempt.log"
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "$status" -eq 0 ]; then exit 0; fi
+            if [ "$attempt" -eq 3 ] || ! grep -Eq 'status code 429|HTTP (error )?429|Too Many Requests' "$RUNNER_TEMP/wavelink-gradle-$attempt.log"; then exit "$status"; fi
+            echo "Dependency service rate limited; bounded retry $attempt."
+            sleep "$((attempt * 20))"
+          done
       - name: Create exact SHA artifact manifest
         if: success()
         shell: bash
         run: |
           printf 'commit=%s\n' "$GITHUB_SHA" > android/artifact-manifest.txt
           sha256sum android/app/build/outputs/apk/debug/*.apk >> android/artifact-manifest.txt
+      - name: Run native and Android instrumentation on API 31 emulator
+        shell: bash
+        working-directory: android
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          mkdir -p ci-reports
+          if [ ! -e /dev/kvm ]; then
+            echo "BLOCKED: hosted runner has no /dev/kvm; instrumentation was not executed." | tee ci-reports/emulator-status.txt
+            exit 1
+          fi
+          if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+          "$ANDROID_SDKMANAGER" --sdk_root="$ANDROID_HOME" "platform-tools" "emulator" "system-images;android-31;google_apis;x86_64"
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/wavelink-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$(dirname "$ANDROID_SDKMANAGER")/avdmanager" create avd --force --name wavelink-ci --package "system-images;android-31;google_apis;x86_64"
+          emulator -avd wavelink-ci -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -accel on > ci-reports/emulator.log 2>&1 &
+          emulator_pid=$!
+          trap 'adb emu kill || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 300 adb wait-for-device
+          deadline=$((SECONDS + 300))
+          until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do
+            if [ "$SECONDS" -ge "$deadline" ]; then echo "Emulator boot timed out"; exit 1; fi
+            sleep 5
+          done
+          adb shell input keyevent 82
+          gradle --no-daemon --stacktrace :app:connectedDebugAndroidTest
+          echo "Instrumentation passed on API 31 x86_64 emulator; no physical Bluetooth or acoustic validation." > ci-reports/emulator-status.txt
       - name: Upload reports and debug APK
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -74,6 +122,8 @@ jobs:
             android/app/build/outputs/apk/androidTest/debug/
             android/app/build/reports/
             android/app/build/test-results/
+            android/app/build/outputs/androidTest-results/
+            android/ci-reports/
             android/protocol/build/reports/
             android/protocol/build/test-results/
             android/artifact-manifest.txt

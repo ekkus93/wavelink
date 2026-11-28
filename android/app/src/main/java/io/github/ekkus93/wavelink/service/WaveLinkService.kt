@@ -35,7 +35,7 @@ class WaveLinkService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        volume = prefs.getFloat("volume", 1f).coerceIn(0f,1f)
+        volume = prefs.getFloat("volume", 1f).takeIf { it.isFinite() }?.coerceIn(0f,1f) ?: 1f
         muted = prefs.getBoolean("muted", false)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "WaveLink connection", NotificationManager.IMPORTANCE_LOW))
@@ -85,7 +85,7 @@ class WaveLinkService : Service() {
             STOP -> stopBridge("Disconnected")
             APPROVE, DENY -> host?.approve(intent.getLongExtra(APPROVAL_ID,0),intent.action == APPROVE)
             VOLUME -> {
-                volume = intent.getFloatExtra(VALUE, volume).coerceIn(0f,1f)
+                volume = intent.getFloatExtra(VALUE, volume).takeIf { it.isFinite() }?.coerceIn(0f,1f) ?: volume
                 host?.setVolume(volume)
                 prefs.edit().putFloat("volume",volume).apply()
                 BridgeRuntime.update(BridgeRuntime.state.copy(volume=volume))

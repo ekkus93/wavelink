@@ -149,6 +149,9 @@ internal class RfcommHost(
                 } catch (_: IOException) {
                     if (stopped.get()) return
                     if (!hasPermission()) throw SecurityException("Nearby Devices permission missing")
+                    closeQuietly(local)
+                    local = null
+                    synchronized(lock) { listener = null }
                     val delay = retry.nextDelayMs()
                     onStatus(HostStatus(true,"reconnecting","Bluetooth listener unavailable · retrying"))
                     stopSignal.await(delay, TimeUnit.MILLISECONDS)
